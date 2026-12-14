@@ -22,6 +22,14 @@ the data directory; `ics` takes local calendar paths under that directory and re
 events; `web_search` requires a query and network access via LOOM's existing `ddgs` dependency.
 Sources are read-only; external material never becomes long-term memory automatically.
 
+ICS parsing covers a declared basic subset: `VEVENT` blocks with
+`DTSTART`/`DTEND`/`SUMMARY` (UTC, `TZID` via the system tz database, and all-day
+`VALUE=DATE`), plus `RRULE` `FREQ=DAILY|WEEKLY` with `INTERVAL`/`COUNT`/`UNTIL`
+expanded inside the future window. Anything outside that subset (other `FREQ`
+values, `BY*` parts, malformed dates, unknown time zones, missing `DTSTART`)
+fails closed: the digest reports the source as skipped with an explicit
+diagnostic in the result and journal instead of silently dropping events.
+
 ```sh
 LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent digest
 LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent journal verify
@@ -32,8 +40,9 @@ LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent run
 allows it, writes `digests/YYYY-MM-DD.json`. The gate suppresses empty, quiet, or
 already-generated days without calling the model; the journal records suppression and
 source diagnostics. `run` polls the configured daily time and local-file mtimes while in
-the foreground; Ctrl-C stops it. Triggered runs still honor the daily gate. No background
-service is installed. The default model is a keyless `ScriptedModel` for an offline
+the foreground; Ctrl-C stops it. A single-writer file lock keeps only one `run` holder per
+data directory. Triggered runs still honor the daily gate. No background service is
+installed. The default model is a keyless `ScriptedModel` for an offline
 end-to-end demonstration, **not** a real-model evaluation. To use a real OpenAI-compatible
 endpoint, provide `LOOM_MODEL_BASE_URL`, `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`), and
 `LOOM_MODEL` through the environment. Never put credentials in the config or data files.

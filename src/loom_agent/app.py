@@ -1,4 +1,4 @@
-"""Personal application assembly skeleton."""
+"""Personal application assembly: config-driven journal and memory ledger."""
 
 from .config import Config
 from .journal import Journal
