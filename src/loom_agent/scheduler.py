@@ -1,6 +1,7 @@
-"""M2 foreground polling scheduler for daily time and local-file mtime events."""
+"""M2 foreground polling scheduler for daily time and local-file events."""
 from __future__ import annotations
 
+import hashlib
 import time
 from datetime import datetime
 from pathlib import Path
@@ -40,9 +41,10 @@ def _signature(config) -> tuple:
             path = config.data_dir / path
         try:
             stat = path.lstat()
-            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            entries.append((str(path), stat.st_mtime_ns, stat.st_size, digest))
         except FileNotFoundError:
-            entries.append((str(path), None, None))
+            entries.append((str(path), None, None, None))
     return tuple(entries)
 
 

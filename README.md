@@ -41,8 +41,10 @@ allows it, writes `digests/YYYY-MM-DD.json`. The gate suppresses empty, quiet, o
 already-generated days without calling the model; the journal records suppression and
 source diagnostics. `run` polls the configured daily time and local-file mtimes while in
 the foreground; Ctrl-C stops it. A single-writer file lock keeps only one `run` holder per
-data directory. Triggered runs still honor the daily gate. No background service is
-installed. The default model is a keyless `ScriptedModel` for an offline
+data directory. Local-file polling compares SHA-256 content hashes alongside metadata, so
+same-size rewrites on coarse-mtime filesystems still trigger an event. Triggered runs still
+honor the daily gate. No background service is installed. The default model is a keyless
+`ScriptedModel` for an offline
 end-to-end demonstration, **not** a real-model evaluation. To use a real OpenAI-compatible
 endpoint, provide `LOOM_MODEL_BASE_URL`, `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`), and
 `LOOM_MODEL` through the environment. Never put credentials in the config or data files.
