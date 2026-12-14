@@ -1,4 +1,4 @@
-"""M2 foreground scheduler for digest time and local-file changes."""
+"""M2 foreground polling scheduler for daily time and local-file mtime events."""
 from __future__ import annotations
 
 import time
@@ -9,7 +9,9 @@ from .workflows import daily_digest
 
 
 class SingleWriter:
-    def __init__(self, path: Path): self.path, self.handle = path, None
+    def __init__(self, path: Path):
+        self.path, self.handle = path, None
+
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.handle = self.path.open("a+", encoding="utf-8")
@@ -17,24 +19,53 @@ class SingleWriter:
             import fcntl
             fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except (ImportError, OSError):
-            self.handle.close(); self.handle = None
-            raise RuntimeError("another loom-agent writer is active")
+            self.handle.close()
+            self.handle = None
+            raise RuntimeError("another loom-agent writer is active") from None
         return self
+
     def __exit__(self, *_):
         import fcntl
-        fcntl.flock(self.handle, fcntl.LOCK_UN); self.handle.close()
+        fcntl.flock(self.handle, fcntl.LOCK_UN)
+        self.handle.close()
 
-def run_scheduler(config, journal, *, model=None, interval: float = 30.0, stop=None) -> None:
+
+def _signature(config) -> tuple:
+    if not config.sources.get("local_files"):
+        return ()
+    entries = []
+    for raw in config.local_files:
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = config.data_dir / path
+        try:
+            stat = path.lstat()
+            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except FileNotFoundError:
+            entries.append((str(path), None, None))
+    return tuple(entries)
+
+
+def run_scheduler(config, journal, *, model=None, interval: float = 30.0,
+                  stop=None, clock=None) -> None:
+    """Poll until Ctrl-C or stop(); log each trigger separately from digest suppression."""
     last_signature = None
-    ran_today = False
+    last_scheduled_day = None
+    clock = clock or datetime.now
     with SingleWriter(config.data_dir / "agent.lock"):
         try:
             while stop is None or not stop():
-                signature = tuple((p, Path(p).stat().st_mtime_ns) for p in config.local_files if Path(p).exists())
-                now = datetime.now().strftime("%H:%M")
-                if (now == config.digest_time and not ran_today) or (last_signature is not None and signature != last_signature):
+                signature = _signature(config)
+                now = clock()
+                day = now.date().isoformat()
+                timed = now.strftime("%H:%M") == config.digest_time and last_scheduled_day != day
+                changed = last_signature is not None and signature != last_signature
+                if timed or changed:
+                    if timed:
+                        last_scheduled_day = day
+                    for trigger in (["time"] if timed else []) + (["file_event"] if changed else []):
+                        journal.append("scheduler_trigger", {"type": trigger, "date": day})
                     daily_digest(config, journal=journal, model=model)
-                    ran_today = now == config.digest_time
                 last_signature = signature
                 time.sleep(interval)
         except KeyboardInterrupt:

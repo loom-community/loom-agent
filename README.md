@@ -1,31 +1,47 @@
 # loom-agent
 
-M1 foundation for a personal LOOM agent. Implemented now: strict TOML configuration,
-an append-only hash-chained JSONL journal, a provenance-aware SQLite memory ledger,
-profile projection, deletion closure, and a fail-closed CLI. Sources, policy/budget
-enforcement, scheduling, workflows, approvals, export, and trust reports belong to later
-milestones and are currently documented placeholders only.
+M2 personal LOOM agent: an auditable M1 memory ledger plus a local daily digest workflow
+and foreground scheduler. This is not a daemon or installed system service.
 
 ## Development
 
-Requires Python 3.12 and `uv`. The development dependency points at the sibling `../loom`
-checkout because `loomai` is not published yet; it will switch to the package release later.
+Requires Python 3.12+ and `uv`. The development checkout depends on sibling `../loom`;
+when its package metadata is different, use the already provisioned `.venv` for tests.
 
 ```sh
-uv sync --group dev
-uv run loom-agent init
-uv run python examples/quickstart.py
+.venv/bin/pytest -q
+.venv/bin/ruff check .
+.venv/bin/python examples/quickstart.py
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent init
 ```
 
-`init` creates the configured local data directory (default `~/.loom/agent`) and shows all
-proactive defaults; source switches are off. `loom-agent budget` displays limits only—M3
-will enforce them.
+`init` defaults to `~/.loom/agent/`, disables all three sources (`local_files`, `ics`,
+`web_search`), and configures a digest at 08:30 with at most three entries. Edit
+`config.toml` to enable sources: `local_files` takes explicit text/Markdown paths under
+the data directory; `ics` takes local calendar paths under that directory and reads future
+events; `web_search` requires a query and network access via LOOM's existing `ddgs` dependency.
+Sources are read-only; external material never becomes long-term memory automatically.
+
+```sh
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent digest
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent journal verify
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent run
+```
+
+`digest` prints JSON, journals outcomes and, when material is available and the script gate
+allows it, writes `digests/YYYY-MM-DD.json`. The gate suppresses empty, quiet, or
+already-generated days without calling the model; the journal records suppression and
+source diagnostics. `run` polls the configured daily time and local-file mtimes while in
+the foreground; Ctrl-C stops it. Triggered runs still honor the daily gate. No background
+service is installed. The default model is a keyless `ScriptedModel` for an offline
+end-to-end demonstration, **not** a real-model evaluation. To use a real OpenAI-compatible
+endpoint, provide `LOOM_MODEL_BASE_URL`, `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`), and
+`LOOM_MODEL` through the environment. Never put credentials in the config or data files.
 
 ## Local data and deletion
 
-The SQLite ledger, JSONL journal, configuration, and generated `profile.md` are stored in the
-data directory. `memory forget ID` previews the deletion closure; add `--yes` to apply it.
-M1 uses equivalent irreversible erasure for journal content: the claim event is replaced by
-an opaque tombstone digest and the journal is re-chained, so rebuild cannot recover content.
-The audit trail retains only tombstone/hash material. Export and complete shutdown/removal
-commands are planned for M5, not implemented here.
+The SQLite ledger, hash-chained JSONL journal, configuration, and generated `profile.md`
+are stored in the data directory. `memory forget ID` previews the closure; `--yes` applies
+it. M1 uses irreversible erasure for journal claim content via an opaque tombstone digest
+and re-chaining. `budget` only displays limits; approvals, budget enforcement, and kill
+switch are M3. Export, shutdown/removal, and trust reports are planned for M5.

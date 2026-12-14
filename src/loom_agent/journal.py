@@ -32,7 +32,8 @@ def redact(value: Any) -> Any:
     if isinstance(value, dict):
         return {
             str(key): (
-                {"redacted_sha256": _digest(item)} if _SECRET_KEY.search(str(key)) else redact(item)
+                item if str(key) in {"input_tokens", "output_tokens"} and type(item) is int
+                else {"redacted_sha256": _digest(item)} if _SECRET_KEY.search(str(key)) else redact(item)
             )
             for key, item in value.items()
         }
