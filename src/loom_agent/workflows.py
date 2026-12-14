@@ -72,9 +72,10 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
     today = date.today().isoformat()
     spec = daily_digest_spec()
     stage = "collect"
+    usage = {}
 
     async def execute(node: NodeBase, state: dict[str, Any], _inputs: dict) -> dict:
-        nonlocal stage
+        nonlocal stage, usage
         stage = node.id
         if node.id == "collect":
             materials, skipped = collect(config)
@@ -113,11 +114,11 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
         result = redact({"date": today, "items": state["items"], "skipped": state["skipped"],
                          "status": "success" if state["allowed"] else "skipped",
                          "usage": state["usage"], "item_count": len(state["items"])})
-        journal.append("digest", result)
         if state["allowed"]:
             config.digest_dir.mkdir(parents=True, exist_ok=True)
             (config.digest_dir / f"{today}.json").write_text(
                 json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        journal.append("digest", result)
         return {"writes": {"result": result}}
 
     try:
@@ -127,6 +128,6 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
         return run.state["result"]
     except Exception as exc:
         journal.append("digest_failure", {"date": today, "stage": stage,
-                                          "error": type(exc).__name__,
-                                          "detail": str(exc)})
+                                          "status": "failed", "item_count": 0,
+                                          "usage": usage, "error": type(exc).__name__})
         raise

@@ -16,6 +16,40 @@ from loom_agent.sources import read_ics, read_local_files
 from loom_agent.workflows import daily_digest, daily_digest_spec
 
 
+@pytest.fixture(autouse=True)
+def offline_digest(monkeypatch):
+    monkeypatch.delenv("LOOM_MODEL_BASE_URL", raising=False)
+
+
+def test_failed_delivery_does_not_block_retry(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("Review")
+    config = configured(tmp_path, local=[note])
+    journal = Journal(tmp_path / "journal.jsonl")
+    config.digest_dir.write_text("occupied")
+    with pytest.raises(FileExistsError):
+        daily_digest(config, journal=journal)
+    assert not payloads(journal)
+    failure = payloads(journal, "digest_failure")[-1]
+    assert failure["stage"] == "deliver" and failure["item_count"] == 0
+    assert "input_tokens" in failure["usage"]
+    config.digest_dir.unlink()
+    assert daily_digest(config, journal=journal)["status"] == "success"
+
+
+def test_invalid_model_output_records_failure_with_usage(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("Review")
+    journal = Journal(tmp_path / "journal.jsonl")
+    with pytest.raises(ValueError):
+        daily_digest(configured(tmp_path, local=[note]), journal=journal,
+                     model=ScriptedModel(["invalid JSON"]))
+    failure = payloads(journal, "digest_failure")[-1]
+    assert failure["status"] == "failed" and failure["stage"] == "model"
+    assert failure["item_count"] == 0 and "output_tokens" in failure["usage"]
+    assert journal.verify()
+
+
 def calendar(path, *events):
     path.write_text("BEGIN:VCALENDAR\nVERSION:2.0\n" + "".join(
         "BEGIN:VEVENT\n" + event + "\nEND:VEVENT\n" for event in events
