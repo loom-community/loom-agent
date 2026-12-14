@@ -32,6 +32,8 @@ def parser() -> argparse.ArgumentParser:
     journal.add_argument("action", choices=["verify", "show"])
     journal.add_argument("seq", type=int, nargs="?")
     commands.add_parser("budget")
+    commands.add_parser("digest")
+    commands.add_parser("run")
     return root
 
 
@@ -51,12 +53,19 @@ def main(argv: list[str] | None = None) -> int:
         (root / "profile.md").write_text("# Profile\n", encoding="utf-8")
         print(f"Initialized {root}")
         print("Proactive defaults (all off): local_files=false, ics=false, web_search=false")
-        print("Digest is configured for 08:30 (up to 3 items) but scheduling is not active in M1")
+        print("Digest is configured for 08:30 (up to 3 items); run starts foreground scheduling")
         return 0
     if not config_path.exists():
         command_parser.error("not initialized; run init first")
     app = PersonalApp(Config.load(config_path))
-    if args.command == "memory" and args.action == "list":
+    if args.command == "digest":
+        from .workflows import daily_digest
+        result = daily_digest(app.config, journal=app.journal)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "run":
+        from .scheduler import run_scheduler
+        run_scheduler(app.config, app.journal)
+    elif args.command == "memory" and args.action == "list":
         for claim in app.memory.list(args.all):
             print(json.dumps(asdict(claim), ensure_ascii=False))
     elif args.command == "memory" and args.action == "show":

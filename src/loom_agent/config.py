@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -21,6 +22,16 @@ class Config:
     daily_approval_limit: int = 3
     update_channel: str = "stable"
     sources: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(SOURCE_NAMES, False))
+    local_files: list[str] = field(default_factory=list)
+    ics: list[str] = field(default_factory=list)
+    web_search_query: str = ""
+    web_search_max_results: int = 5
+    ics_future_days: int = 7
+    max_file_bytes: int = 1_000_000
+
+    @property
+    def digest_dir(self) -> Path:
+        return self.data_dir / "digests"
 
     @classmethod
     def load(cls, path: Path) -> Config:
@@ -37,6 +48,12 @@ class Config:
             "daily_approval_limit",
             "update_channel",
             "sources",
+            "local_files",
+            "ics",
+            "web_search_query",
+            "web_search_max_results",
+            "ics_future_days",
+            "max_file_bytes",
         }:
             raise ValueError("config must contain exactly the documented keys")
         sources = raw["sources"]
@@ -65,6 +82,12 @@ class Config:
             daily_approval_limit=raw["daily_approval_limit"],
             update_channel=raw["update_channel"],
             sources=dict(sources),
+            local_files=list(raw["local_files"]),
+            ics=list(raw["ics"]),
+            web_search_query=raw["web_search_query"],
+            web_search_max_results=raw["web_search_max_results"],
+            ics_future_days=raw["ics_future_days"],
+            max_file_bytes=raw["max_file_bytes"],
         )
 
     @staticmethod
@@ -83,7 +106,13 @@ class Config:
             f"daily_budget_yuan = {self.daily_budget_yuan}\n"
             f"daily_reach_limit = {self.daily_reach_limit}\n"
             f"daily_approval_limit = {self.daily_approval_limit}\n"
-            f'update_channel = "{self.update_channel}"\n\n'
+            f'update_channel = "{self.update_channel}"\n'
+            f"local_files = {json.dumps(self.local_files)}\n"
+            f"ics = {json.dumps(self.ics)}\n"
+            f"web_search_query = {json.dumps(self.web_search_query)}\n"
+            f"web_search_max_results = {self.web_search_max_results}\n"
+            f"ics_future_days = {self.ics_future_days}\n"
+            f"max_file_bytes = {self.max_file_bytes}\n\n"
             "[sources]\n"
             f"local_files = {str(self.sources['local_files']).lower()}\n"
             f"ics = {str(self.sources['ics']).lower()}\n"
