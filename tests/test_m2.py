@@ -94,6 +94,87 @@ def test_ics_daily_rrule_expands_occurrences_in_future_window(tmp_path):
     assert len({item.citation() for item in items}) == 3
 
 
+def test_ics_weekly_rrule_until_expands_within_configured_window(tmp_path):
+    start = tomorrow().replace(hour=12, minute=0, second=0, microsecond=0)
+    until = (start + timedelta(days=14)).strftime("%Y%m%dT%H%M%SZ")
+    path = calendar(tmp_path / "weekly.ics",
+                    f"DTSTART:{start.strftime('%Y%m%dT%H%M%SZ')}\n"
+                    f"RRULE:FREQ=WEEKLY;UNTIL={until}\nSUMMARY:Weekly sync")
+    items = read_ics([str(path)], root=tmp_path, future_days=21)
+    starts = [datetime.fromisoformat(item.timestamp) for item in items]
+    assert starts == [start + timedelta(days=7 * offset) for offset in range(3)]
+    assert len({item.citation() for item in items}) == 3
+
+
+def test_ics_daily_rrule_interval_two_days(tmp_path):
+    start = tomorrow().strftime("%Y%m%dT120000Z")
+    path = calendar(tmp_path / "interval.ics",
+                    f"DTSTART:{start}\nRRULE:FREQ=DAILY;INTERVAL=2;COUNT=3\nSUMMARY:Every other day")
+    starts = [datetime.fromisoformat(item.timestamp)
+              for item in read_ics([str(path)], root=tmp_path)]
+    assert starts == [starts[0] + timedelta(days=2 * offset) for offset in range(3)]
+
+
+def test_ics_rrule_count_beyond_window_is_bounded_by_window(tmp_path):
+    start = tomorrow().strftime("%Y%m%dT%H%M%SZ")
+    path = calendar(tmp_path / "bounded.ics",
+                    f"DTSTART:{start}\nRRULE:FREQ=DAILY;COUNT=100\nSUMMARY:Long series")
+    items = read_ics([str(path)], root=tmp_path)
+    assert len(items) == 6  # days +2..+7 inside the default 7-day window, day +8 outside
+    assert all(datetime.fromisoformat(item.timestamp) <= datetime.now(UTC) + timedelta(days=7)
+               for item in items)
+
+
+def test_ics_infinite_daily_rrule_aligns_to_future_window(tmp_path):
+    start = (datetime.now(UTC) - timedelta(days=10)).strftime("%Y%m%dT%H%M%SZ")
+    path = calendar(tmp_path / "infinite.ics",
+                    f"DTSTART:{start}\nRRULE:FREQ=DAILY\nSUMMARY:Ongoing standup")
+    items = read_ics([str(path)], root=tmp_path)
+    starts = [datetime.fromisoformat(item.timestamp) for item in items]
+    # the grid point at fixture-time+0d is already past when read_ics runs,
+    # so the window holds days +1..+7 of the aligned series
+    assert len(starts) == 7
+    assert starts == [starts[0] + timedelta(days=offset) for offset in range(7)]
+    assert all(datetime.now(UTC) <= moment <= datetime.now(UTC) + timedelta(days=7)
+               for moment in starts)
+
+
+@pytest.mark.parametrize("rule", ["FREQ=MONTHLY", "FREQ=YEARLY;BYMONTH=1",
+                                  "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=DAILY;BYSETPOS=1"])
+def test_ics_unsupported_rrule_parts_fail_closed(tmp_path, rule):
+    start = tomorrow().strftime("%Y%m%dT120000Z")
+    path = calendar(tmp_path / "unsupported.ics",
+                    f"DTSTART:{start}\nRRULE:{rule}\nSUMMARY:Unsupported")
+    with pytest.raises(ValueError, match="(?i)rrule|unsupported"):
+        read_ics([str(path)], root=tmp_path)
+
+
+@pytest.mark.parametrize("rule", ["garbage", "FREQ=DAILY;COUNT=zero", "FREQ=DAILY;INTERVAL=0",
+                                  "FREQ=DAILY;COUNT=2;UNTIL=20270101T000000Z"])
+def test_ics_malformed_rrule_fails_closed(tmp_path, rule):
+    start = tomorrow().strftime("%Y%m%dT120000Z")
+    path = calendar(tmp_path / "badrule.ics",
+                    f"DTSTART:{start}\nRRULE:{rule}\nSUMMARY:Bad rule")
+    with pytest.raises(ValueError, match="(?i)rrule|invalid|malformed"):
+        read_ics([str(path)], root=tmp_path)
+
+
+def test_ics_malformed_dtend_fails_closed(tmp_path):
+    start = tomorrow().strftime("%Y%m%dT120000Z")
+    path = calendar(tmp_path / "badend.ics",
+                    f"DTSTART:{start}\nDTEND:not-a-date\nSUMMARY:Bad end")
+    with pytest.raises(ValueError, match="(?i)date|time|invalid"):
+        read_ics([str(path)], root=tmp_path)
+
+
+def test_ics_unknown_tzid_fails_closed(tmp_path):
+    day = tomorrow().strftime("%Y%m%d")
+    path = calendar(tmp_path / "badtz.ics",
+                    f"DTSTART;TZID=Not/AZone:{day}T120000\nSUMMARY:Bad zone")
+    with pytest.raises(ValueError, match="(?i)date|time|invalid|zone"):
+        read_ics([str(path)], root=tmp_path)
+
+
 def test_local_files_rejects_outside_symlink_and_outside_explicit_path(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -343,3 +424,83 @@ def test_scheduler_time_and_file_change_trigger_separate_runs(tmp_path, monkeypa
     scheduler.run_scheduler(config, journal, interval=0.001, stop=lambda: ticks[0] >= 3)
     assert len(calls) == 2
     assert all(call["journal"] is journal for call in calls)
+    triggers = [record["payload"] for record in journal.records()
+                if record["kind"] == "scheduler_trigger"]
+    assert [trigger["type"] for trigger in triggers] == ["time", "file_event"]
+    assert all(trigger["date"] == "2026-01-02" for trigger in triggers)
+
+
+def test_scheduler_time_trigger_fires_once_per_day(tmp_path, monkeypatch):
+    from loom_agent import scheduler
+
+    config = replace(configured(tmp_path), digest_time="12:34")
+    journal = Journal(tmp_path / "journal.jsonl")
+    calls = []
+    monkeypatch.setattr(scheduler, "daily_digest", lambda *args, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(scheduler, "datetime",
+                        type("Clock", (), {"now": staticmethod(lambda: datetime(2026, 1, 2, 12, 34))}))
+    ticks = [0]
+
+    def tick(_interval):
+        ticks[0] += 1
+
+    monkeypatch.setattr(scheduler.time, "sleep", tick)
+    scheduler.run_scheduler(config, journal, interval=0.001, stop=lambda: ticks[0] >= 4)
+    assert len(calls) == 1
+    triggers = [record["payload"]["type"] for record in journal.records()
+                if record["kind"] == "scheduler_trigger"]
+    assert triggers == ["time"]
+
+
+def test_scheduler_file_event_on_same_size_content_change(tmp_path, monkeypatch):
+    from loom_agent import scheduler
+
+    path = tmp_path / "watched.txt"
+    path.write_text("Initial material")
+    config = replace(configured(tmp_path, local=[path]), digest_time="08:30")
+    journal = Journal(tmp_path / "journal.jsonl")
+    calls = []
+    monkeypatch.setattr(scheduler, "daily_digest", lambda *args, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(scheduler, "datetime",
+                        type("Clock", (), {"now": staticmethod(lambda: datetime(2026, 1, 2, 12, 0))}))
+    ticks = [0]
+
+    def tick(_interval):
+        ticks[0] += 1
+        if ticks[0] == 1:
+            path.write_text("Changed material")  # same byte size, new mtime
+
+    monkeypatch.setattr(scheduler.time, "sleep", tick)
+    scheduler.run_scheduler(config, journal, interval=0.001, stop=lambda: ticks[0] >= 2)
+    assert len(calls) == 1
+    triggers = [record["payload"]["type"] for record in journal.records()
+                if record["kind"] == "scheduler_trigger"]
+    assert triggers == ["file_event"]
+
+
+def test_single_writer_lock_rejects_second_holder(tmp_path):
+    from loom_agent.scheduler import SingleWriter
+
+    lock = tmp_path / "agent.lock"
+    holder = SingleWriter(lock).__enter__()
+    try:
+        with pytest.raises(RuntimeError, match="another loom-agent writer"), SingleWriter(lock):
+            pass
+    finally:
+        holder.__exit__(None, None, None)
+    with SingleWriter(lock):  # released cleanly, reusable afterwards
+        pass
+
+
+def test_scheduler_ctrl_c_exits_cleanly(tmp_path, monkeypatch):
+    from loom_agent import scheduler
+
+    config = configured(tmp_path)
+    journal = Journal(tmp_path / "journal.jsonl")
+
+    def interrupt(_interval):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(scheduler.time, "sleep", interrupt)
+    scheduler.run_scheduler(config, journal, interval=0.001)  # must return, not raise
+    assert journal.verify()
