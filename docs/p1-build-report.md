@@ -10,12 +10,26 @@
 | --- | --- | --- |
 | Python 治理内核 | `.venv/bin/pytest -q` | exit 0, 106 passed |
 | Web | `cd clients/loom-agent/web && npm ci --ignore-scripts && npm run build` | exit 0 |
-| 桌面 | `cd clients/loom-agent/harness/desktop && npm ci --ignore-scripts && npm run typecheck` | exit 0 |
+| 桌面 | `cd clients/loom-agent/harness/desktop && npm ci --ignore-scripts && npm run build` | exit 0 |
 | Android | `cd clients/loom-agent/android/src/android && ./gradlew :app:assembleDebug --console=plain --no-daemon` | exit 1 |
 
-Android 在 `:app:compileDebugAidl` 阶段被上游依赖 `:rclone:` 缺失阻塞。该阻塞未被
-绕过，也没有将失败端标记为通过。Android 的构建需要先恢复或提供该上游 native
-依赖，再补跑 assembleDebug。
+Android 在 `:app:compileDebugAidl` 阶段被 `:rclone:` 缺失阻塞。排查确认：rclone
+Go 源码已随基座导入到 `android/deps/rclone-mobile/`，不是 git submodule；
+`android/src/android/app/libs/rclone.aar` 是被 `.gitignore` 排除的生成物。恢复路径是
+安装 `gomobile`，准备 Android NDK，然后执行：
+
+```sh
+go install golang.org/x/mobile/cmd/gomobile@latest
+gomobile init
+ANDROID_HOME="$HOME/Library/Android/sdk" \
+ANDROID_NDK_HOME="$HOME/Library/Android/sdk/ndk/27.2.12479018" \
+  clients/loom-agent/android/deps/build_rclone_android.sh
+cd clients/loom-agent/android/src/android
+./gradlew :app:assembleDebug --console=plain --no-daemon
+```
+
+本机尝试安装 `gomobile` 时因 `proxy.golang.org` 网络连接超时，未能生成 AAR，
+因此 Android 仍如实记录为 exit 1，没有提交伪造二进制。
 
 ## 选择性维护策略
 
