@@ -571,7 +571,8 @@ class Sentinel:
                           Effect.write if assessment.risk in {RiskLevel.SENSITIVE, RiskLevel.MODERATE}
                           or memory_write else Effect.read)
                 self.governance.authorize(
-                    tool.name, args, effect, cost=assessment.governance_cost,
+                    tool.name, args, effect,
+                    cost=assessment.governance_cost or float(args.get("_governance_cost", 0) or 0),
                     approved=approved is True, grant_scope=scope if settled_by == "grant" else None,
                     auto=settled_by in {"auto", "unattended_local"},
                 )

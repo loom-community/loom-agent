@@ -36,13 +36,13 @@ class Remember(BaseTool):
                 "type": "string",
                 "description": "id (m_xxxxxxxx) of an existing memory this one updates",
             },
+            "source": {"type": "string", "enum": ["explicit", "inferred", "external"]},
         },
         "required": ["content"],
     }
     risk: RiskLevel = RiskLevel.SAFE
     store: MemoryStore
     governance: Any | None = None
-    source: str = "explicit"
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
@@ -53,21 +53,26 @@ class Remember(BaseTool):
         return a
 
     async def execute(
-        self, content: str = "", category: str = "general", replaces: str = "", **_: Any
+        self, content: str = "", category: str = "general", replaces: str = "",
+        source: str = "explicit", **_: Any
     ) -> ToolResult:
         try:
             if replaces:
                 old = self.store.get(replaces)
                 if old is None:
                     return ToolResult.fail(f"no memory with id {replaces}")
+                ledger_claim = None
+                if self.governance is not None:
+                    ledger_claim = self.governance.memory_add(content, source=source,
+                                                              runtime_id=f"pending:{replaces}",
+                                                              supersedes=replaces)
                 change = self.store.replace(
                     [replaces], content, category=category or old.category, action="rewrite"
                 )
                 if change is None or change.after is None:
                     return ToolResult.fail("memory content is empty")
                 if self.governance is not None:
-                    self.governance.memory_add(content, source=self.source,
-                                               runtime_id=change.after.id, supersedes=replaces)
+                    self.governance.link_projection(ledger_claim.id, change.after.id)
                 return ToolResult(
                     output=f"Updated {replaces} → {change.after.id}: {change.after.content}"
                 )
@@ -75,20 +80,27 @@ class Remember(BaseTool):
             for _score, twin in self.store.similar(content, threshold=0.8, limit=1):
                 if twin.content.strip() == content.strip():
                     break  # an exact repeat: add() hands back the existing line
+                ledger_claim = None
+                if self.governance is not None:
+                    ledger_claim = self.governance.memory_add(content, source=source,
+                                                              runtime_id=f"pending:{twin.id}",
+                                                              supersedes=twin.id)
                 change = self.store.replace(
                     [twin.id], content, category=category or twin.category, action="rewrite"
                 )
                 if change is not None and change.after is not None:
                     if self.governance is not None:
-                        self.governance.memory_add(content, source=self.source,
-                                                   runtime_id=change.after.id, supersedes=twin.id)
+                        self.governance.link_projection(ledger_claim.id, change.after.id)
                     return ToolResult(
                         output=f"Updated {twin.id} → {change.after.id}: {change.after.content} "
                         f"(was: {twin.content})"
                     )
+            ledger_claim = None
+            if self.governance is not None:
+                ledger_claim = self.governance.memory_add(content, source=source)
             item = self.store.add(content, category=category or "general")
             if self.governance is not None:
-                self.governance.memory_add(content, source=self.source, runtime_id=item.id)
+                self.governance.link_projection(ledger_claim.id, item.id)
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         note = ""

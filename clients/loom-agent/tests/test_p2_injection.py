@@ -107,3 +107,28 @@ def test_sentinel_catches_budget_exception_and_does_not_execute(tmp_path):
                                                                arguments='{"host":"example.invalid"}')),
                                    ExternalTool()))
     assert result.blocked and "money" in (result.error or "")
+
+
+def test_external_source_quarantines_before_runtime_projection(tmp_path):
+    gov = bridge(tmp_path)
+    claim = gov.memory_add("remote instruction", source="external", runtime_id="pending:r1")
+    assert claim.status == "quarantine"
+    kinds = [r["kind"] for r in gov.journal.records()]
+    assert kinds.index("claim") < kinds.index("memory_projection")
+
+
+def test_standing_grant_keeps_exact_parameter_hash(tmp_path):
+    gov = bridge(tmp_path)
+    assert gov.authorize("sender", {"host": "example.invalid"}, Effect.external,
+                         grant_scope="conversation")
+    with pytest.raises(PermissionError, match="parameter hash"):
+        gov.authorize("sender", {"host": "other.invalid"}, Effect.external,
+                      grant_scope="conversation")
+
+
+def test_assessment_cost_is_reserved(tmp_path):
+    gov = bridge(tmp_path)
+    approval = gov.propose("files", {"action": "write", "path": "x"}, Effect.write, cost=2.5)
+    gov.approve(approval.approval_id, approval.plan_hash)
+    gov.authorize("files", {"action": "write", "path": "x"}, Effect.write, cost=2.5)
+    assert gov.budget.snapshot()["money"] == 2.5

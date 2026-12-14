@@ -24,6 +24,7 @@ class GovernanceBridge:
         self.approvals = app.approvals
         self.data_dir = Path(data_dir)
         self._approved_calls: set[tuple[str, str]] = set()
+        self._standing_hashes: dict[tuple[str, str], str] = {}
 
     @classmethod
     def for_data_dir(cls, data_dir: Path) -> GovernanceBridge:
@@ -63,6 +64,15 @@ class GovernanceBridge:
             return True
         call_hash = self._hash(tool, args)
         standing = grant_scope in {"once", "conversation", "session", "24h", "always"} or auto
+        if standing:
+            standing_key = (tool, grant_scope or "auto")
+            prior = self._standing_hashes.get(standing_key)
+            if prior is not None and prior != call_hash:
+                self.journal.append("governance_denied", {"tool": tool, "effect": effect.value,
+                                                            "parameters_hash": call_hash,
+                                                            "reason": "standing grant parameter hash changed"})
+                raise PermissionError("standing grant is bound to the approved parameter hash")
+            self._standing_hashes[standing_key] = call_hash
         if approved and not standing and (tool, call_hash) not in self._approved_calls:
             self.approve_call(tool, args, effect)
         if not standing and (tool, call_hash) not in self._approved_calls:
@@ -76,6 +86,8 @@ class GovernanceBridge:
                                                         "auto": auto})
         if not standing:
             self._approved_calls.remove((tool, call_hash))
+        elif grant_scope == "once":
+            self._standing_hashes.pop((tool, grant_scope), None)
         return True
 
     def stop(self) -> None:
@@ -95,8 +107,11 @@ class GovernanceBridge:
     def memory_forget(self, claim_id: str) -> None:
         self.switch.require(Effect.irreversible)
         for record in self.journal.records():
-            if record.get("kind") == "memory_projection" and record["payload"].get("runtime_id") == claim_id:
+            if record.get("kind") in {"memory_projection", "memory_projection_link"} and record["payload"].get("runtime_id") == claim_id:
                 claim_id = record["payload"]["claim_id"]
                 break
         self.memory.forget(claim_id)
         self.journal.append("memory_forget", {"claim_id": claim_id})
+
+    def link_projection(self, claim_id: str, runtime_id: str) -> None:
+        self.journal.append("memory_projection_link", {"claim_id": claim_id, "runtime_id": runtime_id})

@@ -148,6 +148,7 @@ class BaseTool(ABC, BaseModel):
             reads_private_data=self.reads_private_data,
             egress=self.egress,
             summary=f"{self.name}({short_json(args)})",
+            governance_cost=float(args.get("cost", 0) or 0),
         )
 
     async def cleanup(self) -> None:  # pragma: no cover - default no-op
