@@ -1,0 +1,263 @@
+"""SQLite claim ledger with provenance, quarantine, conflicts, and deletion closure."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .journal import Journal
+
+ACTIVE = "active"
+QUARANTINE = "quarantine"
+SUPERSEDED = "superseded"
+INFERRED_PROMOTION_CONFIDENCE = 0.8
+
+
+@dataclass(frozen=True)
+class Claim:
+    id: str
+    subject: str
+    predicate: str
+    object: str
+    source: str
+    confidence: float
+    status: str
+    supersedes: str | None
+    created_at: str
+    created_seq: int
+
+
+class Memory:
+    def __init__(
+        self, db: Path, journal: Journal, profile: Path | None = None, profile_limit: int = 4000
+    ):
+        self.db = db
+        self.journal = journal
+        self.profile = profile or db.with_name("profile.md")
+        self.profile_limit = profile_limit
+        db.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(db)
+        self.conn.row_factory = sqlite3.Row
+        self._schema()
+
+    def _schema(self) -> None:
+        self.conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS claims (
+              id TEXT PRIMARY KEY, subject TEXT NOT NULL, predicate TEXT NOT NULL,
+              object TEXT NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL,
+              status TEXT NOT NULL, supersedes TEXT, created_at TEXT NOT NULL,
+              created_seq INTEGER NOT NULL UNIQUE
+            );
+            CREATE TABLE IF NOT EXISTS confirmations (
+              id INTEGER PRIMARY KEY, claim_id TEXT NOT NULL, conflicting_claim_id TEXT,
+              reason TEXT NOT NULL, FOREIGN KEY(claim_id) REFERENCES claims(id)
+            );
+            CREATE INDEX IF NOT EXISTS claim_lookup ON claims(subject, predicate, status);
+            """
+        )
+        self.conn.commit()
+
+    def add(
+        self,
+        subject: str,
+        predicate: str,
+        obj: str,
+        *,
+        source: str = "explicit",
+        confidence: float = 1.0,
+        supersedes: str | None = None,
+        claim_id: str | None = None,
+    ) -> str:
+        if source not in {"explicit", "inferred", "external"}:
+            raise ValueError("source must be explicit, inferred, or external")
+        if not 0 <= confidence <= 1:
+            raise ValueError("confidence must be between zero and one")
+        claim_id = claim_id or str(uuid.uuid4())
+        status = ACTIVE
+        if source == "external" or (
+            source == "inferred" and confidence < INFERRED_PROMOTION_CONFIDENCE
+        ):
+            status = QUARANTINE
+        conflicts = self.conn.execute(
+            "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? AND status=?",
+            (subject, predicate, obj, ACTIVE),
+        ).fetchall()
+        if conflicts:
+            status = QUARANTINE
+        created_at = datetime.now(UTC).isoformat()
+        event = self.journal.append(
+            "claim",
+            {
+                "id": claim_id,
+                "subject": subject,
+                "predicate": predicate,
+                "object": obj,
+                "source": source,
+                "confidence": confidence,
+                "status": status,
+                "supersedes": supersedes,
+                "created_at": created_at,
+            },
+        )
+        self.conn.execute(
+            "INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                claim_id,
+                subject,
+                predicate,
+                obj,
+                source,
+                confidence,
+                status,
+                supersedes,
+                created_at,
+                event["seq"],
+            ),
+        )
+        for conflict in conflicts:
+            self.conn.execute(
+                "INSERT INTO confirmations(claim_id,conflicting_claim_id,reason) VALUES (?,?,?)",
+                (claim_id, conflict["id"], "contradiction requires confirmation"),
+            )
+        if supersedes:
+            self.conn.execute(
+                "INSERT INTO confirmations(claim_id,conflicting_claim_id,reason) VALUES (?,?,?)",
+                (claim_id, supersedes, "supersede requires confirmation"),
+            )
+        try:
+            self._render()
+        except ValueError:
+            self.conn.rollback()
+            self._crypto_shred_claim(event["seq"], claim_id)
+            raise
+        self.conn.commit()
+        return claim_id
+
+    def list(self, include_quarantine: bool = False) -> list[Claim]:
+        statuses = (ACTIVE, QUARANTINE) if include_quarantine else (ACTIVE,)
+        placeholders = ",".join("?" for _ in statuses)
+        rows = self.conn.execute(
+            f"SELECT * FROM claims WHERE status IN ({placeholders}) ORDER BY created_seq", statuses
+        ).fetchall()
+        return [Claim(**dict(row)) for row in rows]
+
+    def show(self, claim_id: str) -> Claim | None:
+        row = self.conn.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
+        return Claim(**dict(row)) if row else None
+
+    def correct(self, claim_id: str, obj: str) -> str:
+        old = self.show(claim_id)
+        if old is None:
+            raise KeyError(claim_id)
+        new_id = self.add(old.subject, old.predicate, obj, source="explicit", supersedes=claim_id)
+        self.conn.execute("UPDATE claims SET status=? WHERE id=?", (SUPERSEDED, claim_id))
+        self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, new_id))
+        self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (new_id,))
+        self.conn.commit()
+        self._render()
+        return new_id
+
+    def preview_forget(self, claim_id: str) -> dict[str, object]:
+        claim = self.show(claim_id)
+        if claim is None:
+            raise KeyError(claim_id)
+        refs = self.conn.execute(
+            "SELECT COUNT(*) FROM confirmations WHERE claim_id=? OR conflicting_claim_id=?",
+            (claim_id, claim_id),
+        ).fetchone()[0]
+        return {
+            "claim": asdict(claim),
+            "profile_reference": claim.status == ACTIVE,
+            "confirmation_refs": refs,
+            "index_entries": 1,
+        }
+
+    def forget(self, claim_id: str) -> dict[str, object]:
+        closure = self.preview_forget(claim_id)
+        self.conn.execute(
+            "DELETE FROM confirmations WHERE claim_id=? OR conflicting_claim_id=?",
+            (claim_id, claim_id),
+        )
+        self.conn.execute("UPDATE claims SET supersedes=NULL WHERE supersedes=?", (claim_id,))
+        row = self.conn.execute("SELECT created_seq FROM claims WHERE id=?", (claim_id,)).fetchone()
+        self.conn.execute("DELETE FROM claims WHERE id=?", (claim_id,))
+        self.conn.commit()
+        self._crypto_shred_claim(row["created_seq"], claim_id)
+        self.journal.append("tombstone", {"claim_id": claim_id})
+        self._render()
+        return closure
+
+    def _crypto_shred_claim(self, created_seq: int, claim_id: str) -> None:
+        """Rewrite the event as a content-free erasure marker and rechain.
+
+        JSONL has no encrypted field key to destroy in M1. The equivalent secure-erasure
+        scheme removes the complete claim payload, keeps only a random opaque digest, and
+        recomputes all following hashes. Rebuild cannot recover the removed content.
+        """
+        records = list(self.journal.records())
+        records[created_seq - 1]["kind"] = "erased"
+        records[created_seq - 1]["payload"] = {
+            "content_hash": uuid.uuid4().hex,
+            "claim_hash": hashlib.sha256(claim_id.encode()).hexdigest(),
+        }
+        previous = "0" * 64
+        from .journal import canonical
+
+        for seq, record in enumerate(records, 1):
+            record["seq"] = seq
+            record["prev_hash"] = previous
+            record.pop("hash", None)
+            record["hash"] = hashlib.sha256(canonical(record).encode()).hexdigest()
+            previous = record["hash"]
+        temp = self.journal.path.with_suffix(".tmp")
+        temp.write_text("".join(canonical(record) + "\n" for record in records), encoding="utf-8")
+        temp.replace(self.journal.path)
+
+    def _render(self) -> None:
+        rows = self.conn.execute(
+            "SELECT subject,predicate,object FROM claims WHERE status=? ORDER BY created_seq",
+            (ACTIVE,),
+        ).fetchall()
+        rendered = "# Profile\n\n" + "".join(
+            f"- {row['subject']}: {row['predicate']} = {row['object']}\n" for row in rows
+        )
+        if len(rendered) > self.profile_limit:
+            raise ValueError("profile limit exceeded")
+        self.profile.write_text(rendered, encoding="utf-8")
+
+    def rebuild(self) -> None:
+        self.conn.execute("DELETE FROM confirmations")
+        self.conn.execute("DELETE FROM claims")
+        tombstones = {
+            record["payload"]["claim_id"]
+            for record in self.journal.records()
+            if record["kind"] == "tombstone"
+        }
+        for record in self.journal.records():
+            if record["kind"] != "claim":
+                continue
+            payload = record["payload"]
+            if payload["id"] in tombstones:
+                continue
+            self.conn.execute(
+                "INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    payload["id"],
+                    payload["subject"],
+                    payload["predicate"],
+                    payload["object"],
+                    payload["source"],
+                    payload["confidence"],
+                    payload["status"],
+                    payload["supersedes"],
+                    payload["created_at"],
+                    record["seq"],
+                ),
+            )
+        self.conn.commit()
+        self._render()
