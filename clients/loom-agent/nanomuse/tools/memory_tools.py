@@ -41,6 +41,7 @@ class Remember(BaseTool):
     }
     risk: RiskLevel = RiskLevel.SAFE
     store: MemoryStore
+    governance: Any | None = None
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
@@ -79,6 +80,8 @@ class Remember(BaseTool):
                         f"(was: {twin.content})"
                     )
             item = self.store.add(content, category=category or "general")
+            if self.governance is not None:
+                self.governance.memory_add(content, source="explicit", runtime_id=item.id)
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         note = ""
@@ -107,6 +110,7 @@ class Recall(BaseTool):
     risk: RiskLevel = RiskLevel.SAFE
     reads_private_data: bool = True
     store: MemoryStore
+    governance: Any | None = None
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
@@ -148,6 +152,8 @@ class Forget(BaseTool):
             item = self.store.get(memory_id)
             if item is None:
                 return ToolResult(output=f"No memory with id {memory_id}.")
+            if self.governance is not None:
+                self.governance.memory_forget(memory_id)
             self.store.forget(memory_id)
             return ToolResult(
                 output=(

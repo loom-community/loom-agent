@@ -76,14 +76,19 @@ class GovernanceBridge:
     def stop(self) -> None:
         self.switch.stop()
 
-    def memory_add(self, content: str, *, source: str = "explicit"):
+    def memory_add(self, content: str, *, source: str = "explicit", runtime_id: str | None = None):
         claim_id = self.memory.add("runtime", "memory", content, source=source)
         claim = self.memory.show(claim_id)
-        self.journal.append("memory_projection", {"claim_id": claim_id, "source": source,
+        self.journal.append("memory_projection", {"claim_id": claim_id, "runtime_id": runtime_id or "",
+                                                    "source": source,
                                                     "status": claim.status if claim else "unknown"})
         return claim
 
     def memory_forget(self, claim_id: str) -> None:
         self.switch.require(Effect.irreversible)
+        for record in self.journal.records():
+            if record.get("kind") == "memory_projection" and record["payload"].get("runtime_id") == claim_id:
+                claim_id = record["payload"]["claim_id"]
+                break
         self.memory.forget(claim_id)
         self.journal.append("memory_forget", {"claim_id": claim_id})
