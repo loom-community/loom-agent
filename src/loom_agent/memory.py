@@ -157,6 +157,7 @@ class Memory:
         return Claim(**dict(row)) if row else None
 
     def correct(self, claim_id: str, obj: str) -> str:
+        self._require_write("write")
         old = self.show(claim_id)
         if old is None:
             raise KeyError(claim_id)
@@ -187,6 +188,7 @@ class Memory:
         }
 
     def forget(self, claim_id: str) -> dict[str, object]:
+        self._require_write("irreversible")
         closure = self.preview_forget(claim_id)
         self.conn.execute(
             "DELETE FROM confirmations WHERE claim_id=? OR conflicting_claim_id=?",
@@ -208,24 +210,28 @@ class Memory:
         scheme removes the complete claim payload, keeps only a random opaque digest, and
         recomputes all following hashes. Rebuild cannot recover the removed content.
         """
-        records = list(self.journal.records())
-        records[created_seq - 1]["kind"] = "erased"
-        records[created_seq - 1]["payload"] = {
-            "content_hash": uuid.uuid4().hex,
-            "claim_hash": hashlib.sha256(claim_id.encode()).hexdigest(),
-        }
-        previous = "0" * 64
-        from .journal import canonical
+        with self.journal.locked():
+            records = list(self.journal.records())
+            records[created_seq - 1]["kind"] = "erased"
+            records[created_seq - 1]["payload"] = {
+                "content_hash": uuid.uuid4().hex,
+                "claim_hash": hashlib.sha256(claim_id.encode()).hexdigest(),
+            }
+            previous = "0" * 64
+            from .journal import canonical
+            for seq, record in enumerate(records, 1):
+                record["seq"] = seq
+                record["prev_hash"] = previous
+                record.pop("hash", None)
+                record["hash"] = hashlib.sha256(canonical(record).encode()).hexdigest()
+                previous = record["hash"]
+            temp = self.journal.path.with_suffix(".tmp")
+            temp.write_text("".join(canonical(record) + "\n" for record in records), encoding="utf-8")
+            temp.replace(self.journal.path)
 
-        for seq, record in enumerate(records, 1):
-            record["seq"] = seq
-            record["prev_hash"] = previous
-            record.pop("hash", None)
-            record["hash"] = hashlib.sha256(canonical(record).encode()).hexdigest()
-            previous = record["hash"]
-        temp = self.journal.path.with_suffix(".tmp")
-        temp.write_text("".join(canonical(record) + "\n" for record in records), encoding="utf-8")
-        temp.replace(self.journal.path)
+    def _require_write(self, effect: str) -> None:
+        from .kill_switch import KillSwitch
+        KillSwitch(self.db.parent, self.journal).require(effect)
 
     def _render(self) -> None:
         rows = self.conn.execute(

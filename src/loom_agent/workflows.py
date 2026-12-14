@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from datetime import date
 from itertools import pairwise
 from typing import Any
@@ -11,8 +12,29 @@ from typing import Any
 from loom.core.model import ModelRequest
 from loom.workflow import EdgeSpec, NodeBase, Runner, StateField, WorkflowSpec
 
+from .budget_ext import DualBudget
 from .journal import Journal, redact
+from .kill_switch import KillSwitch
+from .policy_ext import RuleOfTwo
 from .sources import Material, collect
+
+
+def _m3_components(config, journal):
+    return (DualBudget.from_config(config, journal),
+            KillSwitch(config.data_dir / "STOP", journal), RuleOfTwo())
+
+
+def _check_markdown(rule, text: str, config) -> None:
+    if not re.search(r"https?://", text, flags=re.IGNORECASE):
+        return
+    allowlist = getattr(config, "markdown_allowlist", ())
+    rule.check_markdown(text, allowlist)
+
+
+def _real_model_without_bounded_budget(config) -> bool:
+    return bool(os.environ.get("LOOM_MODEL_BASE_URL") and
+                (os.environ.get("LOOM_MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY")) and
+                not getattr(config, "daily_budget_yuan", 0))
 
 
 def daily_digest_spec() -> WorkflowSpec:
@@ -49,6 +71,10 @@ async def _model_response(model: Any, candidates: list[Material]) -> tuple[str, 
     async for event in model.complete(ModelRequest(messages=[{"role": "user", "content": prompt}])):
         if event.kind == "exhausted":
             raise RuntimeError("model exhausted")
+        if event.kind == "tool_call":
+            # Digest is a read-only wording workflow. Never persist or execute
+            # provider-proposed actions, including their arguments.
+            raise PermissionError("tool calls are forbidden in digest workflow")
         if event.kind == "text":
             text += event.text or ""
         for key in ("input_tokens", "output_tokens", "cost"):
@@ -73,6 +99,9 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
     spec = daily_digest_spec()
     stage = "collect"
     usage = {}
+    budget, kill_switch, rule_of_two = _m3_components(config, journal)
+
+    rule_of_two.validate_spec(spec)
 
     async def execute(node: NodeBase, state: dict[str, Any], _inputs: dict) -> dict:
         nonlocal stage, usage
@@ -89,7 +118,20 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
             if not state["allowed"]:
                 return {"writes": {"proposal": [], "usage": {}}}
             candidates = state["materials"]
+            if kill_switch is not None:
+                kill_switch.require("write")
+            if _real_model_without_bounded_budget(config):
+                raise PermissionError("real model requires a finite daily budget")
+            if budget is not None:
+                # Preflight is intentionally zero-cost. The charge is made
+                # only after the digest file has been accepted for delivery,
+                # so a failed write never consumes the same-day quota.
+                budget.reserve(money=0.0, reach=0, digest_items=0)
             text, usage = await _model_response(model or _default_model(candidates), candidates)
+            if (os.environ.get("LOOM_MODEL_BASE_URL") and
+                    (os.environ.get("LOOM_MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY")) and
+                    "cost" not in usage):
+                raise PermissionError("real model usage has no bounded cost declaration")
             try:
                 proposal = json.loads(text)
             except (ValueError, TypeError) as exc:
@@ -104,6 +146,8 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
                 if not isinstance(entry, dict) or entry.get("citation") not in by_citation:
                     continue
                 source = by_citation[entry["citation"]]
+                rendered = str(entry.get("text", source.summary))
+                _check_markdown(rule_of_two, rendered, config)
                 output.append({"text": str(entry.get("text", source.summary)),
                                "citation": source.citation(), "source": source.source,
                                "timestamp": source.timestamp, "external": source.external,
@@ -116,8 +160,16 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
                          "usage": state["usage"], "item_count": len(state["items"])})
         if state["allowed"]:
             config.digest_dir.mkdir(parents=True, exist_ok=True)
-            (config.digest_dir / f"{today}.json").write_text(
-                json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            target = config.digest_dir / f"{today}.json"
+            target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            try:
+                if budget is not None:
+                    budget.reserve(money=float(state["usage"].get("cost", 0.0) or 0.0),
+                                   reach=1, digest_items=len(state["items"]))
+                    journal.append("budget_snapshot", budget.snapshot())
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
         journal.append("digest", result)
         return {"writes": {"result": result}}
 

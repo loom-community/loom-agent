@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from .app import PersonalApp
@@ -34,6 +35,29 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("budget")
     commands.add_parser("digest")
     commands.add_parser("run")
+    plan = commands.add_parser("plan")
+    plan_actions = plan.add_subparsers(dest="plan_action")
+    propose = plan_actions.add_parser("propose")
+    propose.add_argument("goal")
+    propose.add_argument("--cost", type=float, default=0.0)
+    for action in ("execute", "show"):
+        command = plan_actions.add_parser(action)
+        command.add_argument("approval_id")
+    approvals = commands.add_parser("approvals")
+    approval_actions = approvals.add_subparsers(dest="approval_action")
+    for action in ("list", "show"):
+        command = approval_actions.add_parser(action)
+        if action == "show":
+            command.add_argument("approval_id")
+    approve = approval_actions.add_parser("approve")
+    approve.add_argument("approval_id")
+    approve.add_argument("plan_hash")
+    reject = approval_actions.add_parser("reject")
+    reject.add_argument("approval_id")
+    commands.add_parser("studio")
+    commands.add_parser("stop")
+    commands.add_parser("resume")
+    commands.add_parser("status")
     return root
 
 
@@ -65,6 +89,55 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "run":
         from .scheduler import run_scheduler
         run_scheduler(app.config, app.journal)
+    elif args.command == "plan":
+        try:
+            if args.plan_action == "propose":
+                approval = app.propose(args.goal, args.cost)
+                print(json.dumps(asdict(approval), ensure_ascii=False))
+            elif args.plan_action == "execute":
+                print(json.dumps(app.execute(args.approval_id), ensure_ascii=False))
+            elif args.plan_action == "show":
+                approval = app.approvals.show(args.approval_id)
+                if approval is None:
+                    print(json.dumps(None))
+                else:
+                    payload = asdict(approval)
+                    payload["outputs"] = app.outputs(args.approval_id)
+                    print(json.dumps(payload, ensure_ascii=False))
+            else:
+                command_parser.error("missing plan subcommand")
+        except (KeyError, PermissionError, ValueError, RuntimeError) as exc:
+            print(f"error: {exc}")
+            return 1
+    elif args.command == "approvals":
+        try:
+            if args.approval_action == "list":
+                print(json.dumps([asdict(item) for item in app.approvals.list()], ensure_ascii=False))
+            elif args.approval_action == "show":
+                item = app.approvals.show(args.approval_id)
+                print(json.dumps(asdict(item) if item else None, ensure_ascii=False))
+            elif args.approval_action == "approve":
+                app.approvals.approve(args.approval_id, args.plan_hash)
+                print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
+            elif args.approval_action == "reject":
+                app.approvals.reject(args.approval_id)
+                print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
+            else:
+                command_parser.error("missing approvals subcommand")
+        except (KeyError, PermissionError, ValueError, RuntimeError) as exc:
+            print(f"error: {exc}")
+            return 1
+    elif args.command == "studio":
+        from .studio import render_inbox
+        print(render_inbox(app.approvals))
+    elif args.command == "stop":
+        app.switch.stop()
+        print(json.dumps({"stopped": True}, ensure_ascii=False))
+    elif args.command == "resume":
+        app.switch.resume()
+        print(json.dumps({"stopped": False}, ensure_ascii=False))
+    elif args.command == "status":
+        print(json.dumps({"stopped": app.switch.stopped}, ensure_ascii=False))
     elif args.command == "memory" and args.action == "list":
         for claim in app.memory.list(args.all):
             print(json.dumps(asdict(claim), ensure_ascii=False))
@@ -74,15 +147,17 @@ def main(argv: list[str] | None = None) -> int:
             command_parser.error("claim not found")
         print(json.dumps(asdict(claim), ensure_ascii=False))
     elif args.command == "memory" and args.action == "correct":
-        print(app.memory.correct(args.id, args.object))
+        approval = app.propose_memory("correct", args.id, args.object)
+        print(json.dumps(asdict(approval), ensure_ascii=False))
     elif args.command == "memory" and args.action == "forget":
         closure = app.memory.preview_forget(args.id)
         print(json.dumps(closure, ensure_ascii=False))
         if not args.yes:
             print("Preview only; pass --yes to forget")
         else:
-            app.memory.forget(args.id)
-            print("Forgotten")
+            approval = app.propose_memory("forget", args.id)
+            print(json.dumps(asdict(approval), ensure_ascii=False))
+            print("Approval proposed; approve it before executing the memory change.")
     elif args.command == "journal":
         if args.action == "verify":
             if not app.journal.verify():
@@ -95,10 +170,11 @@ def main(argv: list[str] | None = None) -> int:
             for record in app.journal.records():
                 print(json.dumps(record, ensure_ascii=False))
     elif args.command == "budget":
-        print(
-            f"Configured limits (M3 enforcement): ¥{app.config.daily_budget_yuan:g}/day, "
-            f"reach {app.config.daily_reach_limit}/day, approvals {app.config.daily_approval_limit}/day"
-        )
+        current = app.budget.snapshot()
+        pending = sum(item.status == "pending" for item in app.approvals.list())
+        print(json.dumps({**current, "date": date.today().isoformat(),
+                          "limits": app.budget.limits, "queued": pending},
+                         ensure_ascii=False))
     else:
         command_parser.error("missing subcommand")
     return 0

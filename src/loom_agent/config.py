@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -94,7 +95,7 @@ class Config:
     def _number(raw: dict[str, Any], key: str, *, minimum: float, integer: bool = False) -> None:
         value = raw[key]
         valid_type = type(value) is int if integer else type(value) in {int, float}
-        if not valid_type or value < minimum:
+        if not valid_type or (isinstance(value, float) and not math.isfinite(value)) or value < minimum:
             raise ValueError(f"{key} is invalid")
 
     def write(self, path: Path) -> None:

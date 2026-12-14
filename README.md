@@ -1,7 +1,8 @@
 # loom-agent
 
-M2 personal LOOM agent: an auditable M1 memory ledger plus a local daily digest workflow
-and foreground scheduler. This is not a daemon or installed system service.
+M3 personal LOOM agent: an auditable M1 memory ledger, M2 local digest workflow, and M3
+plan-bound approvals with enforced effects, capability grants, dual daily budgets, and a
+file-backed kill switch. This is not a daemon or installed system service.
 
 ## Development
 
@@ -39,7 +40,9 @@ LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent run
 `digest` prints JSON, journals outcomes and, when material is available and the script gate
 allows it, writes `digests/YYYY-MM-DD.json`. The gate suppresses empty, quiet, or
 already-generated days without calling the model; the journal records suppression and
-source diagnostics. `run` polls the configured daily time and local-file mtimes while in
+source diagnostics. A real endpoint is rejected when its cost is not bounded by the
+configured daily budget. Untrusted text is quarantined and cannot authorize a write or
+external action. `run` polls the configured daily time and local-file mtimes while in
 the foreground; Ctrl-C stops it. A single-writer file lock keeps only one `run` holder per
 data directory. Local-file polling compares SHA-256 content hashes alongside metadata, so
 same-size rewrites on coarse-mtime filesystems still trigger an event. Triggered runs still
@@ -49,10 +52,34 @@ end-to-end demonstration, **not** a real-model evaluation. To use a real OpenAI-
 endpoint, provide `LOOM_MODEL_BASE_URL`, `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`), and
 `LOOM_MODEL` through the environment. Never put credentials in the config or data files.
 
+## M3 plans, approvals, budgets, and stop
+
+Create and inspect a plan, then approve its exact hash before execution.
+
+```sh
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent plan propose "Review milestones" --cost 1.25
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent approvals list
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent approvals approve APPROVAL_ID PLAN_HASH
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent plan execute APPROVAL_ID
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent budget
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent stop
+LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent resume
+```
+
+Plans bind a goal, ordered effects, estimated costs, and a diff summary to a SHA-256 hash.
+Changes pause execution and require a new approval. Effects are `read`, `propose`, `write`,
+`external`, and `irreversible`. The latter always needs an explicit approval. Daily hard
+limits are ¥5, three reaches, three approvals, and three digest items. Exceeded budgets
+are journaled and rejected or queued explicitly. `stop` blocks every write-or-higher action
+until `resume` is issued. The offline Studio view is `loom-agent studio`. It renders the
+same journal-backed approval inbox and receipt commands. Execution remains application and
+CLI owned because this repository has no framework Studio mount point.
+
 ## Local data and deletion
 
 The SQLite ledger, hash-chained JSONL journal, configuration, and generated `profile.md`
 are stored in the data directory. `memory forget ID` previews the closure; `--yes` applies
-it. M1 uses irreversible erasure for journal claim content via an opaque tombstone digest
-and re-chaining. `budget` only displays limits; approvals, budget enforcement, and kill
-switch are M3. Export, shutdown/removal, and trust reports are planned for M5.
+ it. M1 uses irreversible erasure for journal claim content via an opaque tombstone digest
+ and re-chaining. `budget` reports today's counters and hard limits. Export,
+ shutdown/removal, and trust reports are planned for M5. M4 experiments are outside this
+ release.
