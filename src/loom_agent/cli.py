@@ -58,6 +58,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("stop")
     commands.add_parser("resume")
     commands.add_parser("status")
+    commands.add_parser("update")
     return root
 
 
@@ -138,6 +139,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"stopped": False}, ensure_ascii=False))
     elif args.command == "status":
         print(json.dumps({"stopped": app.switch.stopped}, ensure_ascii=False))
+    elif args.command == "update":
+        # Preparation-only semantics: never download or replace code implicitly.
+        event = app.journal.append("update_requested", {
+            "mode": "user_triggered",
+            "action": "notification_only",
+            "message": "Check the release notes and update explicitly when available.",
+        })
+        print(json.dumps({"status": "notification_only", "seq": event["seq"]},
+                         ensure_ascii=False))
     elif args.command == "memory" and args.action == "list":
         for claim in app.memory.list(args.all):
             print(json.dumps(asdict(claim), ensure_ascii=False))

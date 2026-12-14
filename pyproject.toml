@@ -7,16 +7,13 @@ name = "loom-agent"
 version = "0.1.0"
 description = "Personal LOOM agent with an auditable memory ledger"
 requires-python = ">=3.12"
-dependencies = ["loomai"]
+dependencies = ["loom-runtime>=0.0.5"]
 
 [project.scripts]
 loom-agent = "loom_agent.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/loom_agent"]
-
-[tool.uv.sources]
-loomai = { path = "../loom", editable = true }
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.5"]

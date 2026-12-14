@@ -1,0 +1,34 @@
+{
+  "name": "@loom-community/loom-agent",
+  "version": "0.1.0",
+  "description": "Personal LOOM agent: auditable memory ledger, plan-level approvals, dual daily budgets, kill switch. npm distribution is preparation-only; platform binaries are not published yet.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loom-community/loom-agent.git"
+  },
+  "homepage": "https://github.com/loom-community/loom-agent#readme",
+  "private": true,
+  "bin": {
+    "loom-agent": "scripts/launch.js"
+  },
+  "files": [
+    "scripts/launch.js",
+    "scripts/postinstall.js"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js",
+    "build:binary": "python3 scripts/build-binary.py",
+    "manifest": "python3 scripts/generate-manifest.py"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@loom-community/loom-agent-darwin-arm64": "0.1.0",
+    "@loom-community/loom-agent-linux-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

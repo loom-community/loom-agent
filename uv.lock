@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 
 [[package]]
@@ -57,7 +57,7 @@ name = "loom-agent"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "loomai" },
+    { name = "loom-runtime" },
 ]
 
 [package.dev-dependencies]
@@ -67,7 +67,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "loomai", editable = "../loom" }]
+requires-dist = [{ name = "loom-runtime", specifier = ">=0.0.5" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -76,29 +76,17 @@ dev = [
 ]
 
 [[package]]
-name = "loomai"
-version = "0.0.1"
-source = { editable = "../loom" }
+name = "loom-runtime"
+version = "0.0.5"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ddgs" },
     { name = "pydantic" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "ddgs", specifier = ">=9.0" },
-    { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.110" },
-    { name = "fastapi", marker = "extra == 'studio'", specifier = ">=0.110" },
-    { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'openai'", specifier = ">=0.27" },
-    { name = "pydantic", specifier = ">=2.5" },
-    { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
-    { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.29" },
+sdist = { url = "https://files.pythonhosted.org/packages/d4/a5/f2b9e5964a4d213bc93d12be543da120aaec7420075c9c709aa4ededd207/loom_runtime-0.0.5.tar.gz", hash = "sha256:870b9ca4d0feecc86f83c0a1468f86709942dc029d150134c8d916e91df2277e", size = 349537, upload-time = "2026-12-14T03:28:54.128Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/86/97/4c3f1f6d67af1360f7dd82b833d3d61f56c941429b762772976816189839/loom_runtime-0.0.5-py3-none-any.whl", hash = "sha256:ec6ecc715ae4adc6e272cd283291288d9ec0ddbe185c8fb205225141fb3ffb2b", size = 101427, upload-time = "2026-12-14T03:28:52.992Z" },
 ]
-provides-extras = ["openai", "studio", "dev"]
 
 [[package]]
 name = "lxml"

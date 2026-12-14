@@ -1,13 +1,18 @@
 # loom-agent
 
-M3 personal LOOM agent: an auditable M1 memory ledger, M2 local digest workflow, and M3
-plan-bound approvals with enforced effects, capability grants, dual daily budgets, and a
-file-backed kill switch. This is not a daemon or installed system service.
+`loom-agent` is a personal agent built around an auditable memory ledger, a local daily
+digest, and plan-bound approvals. M1 provides durable claims and deletion closure; M2 adds
+three read-only sources and foreground scheduling; M3 adds effect gates, capability grants,
+dual daily budgets, and a file-backed kill switch. This is not a daemon or installed system
+service.
+
+The package now declares the published PyPI runtime `loom-runtime>=0.0.5`; `uv.lock` pins
+the published 0.0.5 artifact. The sibling `../loom` checkout remains useful for framework
+development, but is not a runtime dependency of this package.
 
 ## Development
 
-Requires Python 3.12+ and `uv`. The development checkout depends on sibling `../loom`;
-when its package metadata is different, use the already provisioned `.venv` for tests.
+Requires Python 3.12+ and `uv`.
 
 ```sh
 .venv/bin/pytest -q
@@ -52,6 +57,38 @@ end-to-end demonstration, **not** a real-model evaluation. To use a real OpenAI-
 endpoint, provide `LOOM_MODEL_BASE_URL`, `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`), and
 `LOOM_MODEL` through the environment. Never put credentials in the config or data files.
 
+## Architecture and trust boundaries
+
+The durable path is intentionally small:
+
+```text
+read-only sources ──> digest WorkflowSpec/Runner ──> hash-chained journal
+                              │                              │
+                              └──────────────> digest JSON  │
+memory claim ────────────────────────────────────────────────┘
+       │
+       └──> SQLite claim ledger ──> bounded profile.md projection
+```
+
+The journal is the append-only source of truth for approvals, budget reservations, kill
+switch transitions, model outcomes, and claim provenance. SQLite is a queryable projection;
+`profile.md` is a bounded active-claim projection. A single-writer file lock protects
+journal mutations across CLI processes and foreground scheduler runs. External material is
+quarantined as cited input; it is never promoted to long-term memory automatically.
+
+## Release preparation and known gaps
+
+This repository currently documents preparation only. No npm package has been published and
+no release tag has been created. npm/PyInstaller/CI packaging files are draft preparation
+assets; platform packages are placeholders until separately built and reviewed. Before a
+release, validate both platform binaries, review the SHA-256 manifest, verify the
+`@loom-community` scope, and obtain explicit confirmation before publishing.
+
+Known gaps are explicit: a real-model digest has not been run because no endpoint was
+configured; Studio is an offline journal-backed receipt view with no framework mount point;
+the M4 14-day experiment is not started; and the Linux binary plus real external egress
+remain unverified locally.
+
 ## M3 plans, approvals, budgets, and stop
 
 Create and inspect a plan, then approve its exact hash before execution.
@@ -71,15 +108,16 @@ Changes pause execution and require a new approval. Effects are `read`, `propose
 `external`, and `irreversible`. The latter always needs an explicit approval. Daily hard
 limits are ¥5, three reaches, three approvals, and three digest items. Exceeded budgets
 are journaled and rejected or queued explicitly. `stop` blocks every write-or-higher action
-until `resume` is issued. The offline Studio view is `loom-agent studio`. It renders the
+until `resume` is issued. `loom-agent update` only records a user-triggered notification;
+it never downloads or replaces itself silently. The offline Studio view is `loom-agent studio`. It renders the
 same journal-backed approval inbox and receipt commands. Execution remains application and
 CLI owned because this repository has no framework Studio mount point.
 
 ## Local data and deletion
 
 The SQLite ledger, hash-chained JSONL journal, configuration, and generated `profile.md`
-are stored in the data directory. `memory forget ID` previews the closure; `--yes` applies
- it. M1 uses irreversible erasure for journal claim content via an opaque tombstone digest
- and re-chaining. `budget` reports today's counters and hard limits. Export,
+are stored in the data directory. `memory forget ID` previews the closure; `--yes` creates an
+irreversible deletion plan that still requires explicit approval and execution. M1 uses
+irreversible erasure for journal claim content via an opaque tombstone digest and re-chaining. `budget` reports today's counters and hard limits. Export,
  shutdown/removal, and trust reports are planned for M5. M4 experiments are outside this
  release.

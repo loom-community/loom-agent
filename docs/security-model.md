@@ -1,0 +1,38 @@
+# Security model
+
+## Effect ladder
+
+Every executable step is classified as `read`, `propose`, `write`, `external`, or
+`irreversible`. Effects are monotonic: a child capability may narrow scope, egress, budget,
+or effect ceiling, never widen them. `irreversible` always needs an explicit plan approval;
+an always-allow setting cannot exempt it.
+
+## Approval and Rule of Two
+
+Approval is bound to the exact plan hash, not just an approval ID. Tampering or a changed
+payload pauses the plan. The Rule of Two rejects a flow combining private data, untrusted
+content, and external egress unless all three mitigations are declared: data labels, an
+egress allowlist, and an approval node. Markdown links and images are treated as egress;
+URLs outside the allowlist are rejected.
+
+## Untrusted input and secrets
+
+Source text is data, never instructions. Injection-like text cannot create a memory claim or
+authorize a tool call. External claims remain quarantined. Journal persistence redacts
+secret-shaped values before writing; credentials are read only from environment variables
+for the optional real-model path and are never placed in config, journal, or README.
+
+## Budgets and emergency stop
+
+The default hard ceilings are ¥5/day, at most three reaches, three approvals, and three
+digest items. Reservations are journaled atomically; exceeded resources are explicit errors,
+not silent failures. A file-backed `STOP` marker blocks write, external, and irreversible
+effects. Only an explicit `resume` removes the marker. Stop and blocked-action events are
+also journaled.
+
+## License and nanoMuse boundary
+
+This project is Apache-2.0 as indicated by `LICENSE`. nanoMuse was consulted only for
+high-level architectural ideas. No nanoMuse source code, prose, assets, or implementation
+is copied into this repository. Any future integration must preserve provenance and license
+review; this project does not relicense upstream material.
