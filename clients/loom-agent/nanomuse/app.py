@@ -35,6 +35,7 @@ from nanomuse.goals.shadow import (
     register_live_host,
     unregister_live_host,
 )
+from nanomuse.governance import GovernanceBridge
 from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
@@ -133,6 +134,7 @@ class NanoMuseApp:
         )
         self.skills = SkillLibrary(settings.skills, own_dir=settings.skills_dir)
         self.audit = AuditLog(settings.audit_file, session_id=self.session_id)
+        self.governance = GovernanceBridge.for_data_dir(settings.data_dir)
         self.sentinel = Sentinel(
             settings.sentinel,
             audit=self.audit,
@@ -140,6 +142,7 @@ class NanoMuseApp:
             vault=self.vault,
             persistent_approvals_file=settings.data_dir / "approvals.json",
             memory=self.memory,
+            governance=self.governance,
         )
         self.llm = llm or self.make_llm()
         self.reviewer = SentinelReviewer(

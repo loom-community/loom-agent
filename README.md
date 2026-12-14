@@ -9,6 +9,10 @@ connector products are separate deliverables; this Python package is not the pro
 The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
 tracking policy for future copied components.
 
+P2 injects this kernel into the imported Python runtime's agent loop and Sentinel. Tool effects,
+plan hashes, approvals, memory writes, dual budgets, journal evidence, and the file kill switch
+are enforced at the runtime boundary. See `docs/p2-injection-report.md`.
+
 ## Selective client base
 
 The client base under `clients/loom-agent/` is cloned from nanoMuse at the commit recorded

@@ -1,0 +1,89 @@
+"""P2 bridge from the imported runtime into the loom-agent governance kernel."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+try:
+    from loom_agent import Effect, Plan, PlanStep
+except ImportError as exc:  # runtime must be installed with the governance kernel
+    raise ImportError("loom-agent governance kernel is required for P2 runtime injection") from exc
+
+
+class GovernanceBridge:
+    """Plan/hash, budget, journal, kill-switch, and memory projection facade."""
+
+    def __init__(self, app: Any, data_dir: Path):
+        self.app = app
+        self.journal = app.journal
+        self.memory = app.memory
+        self.budget = app.budget
+        self.switch = app.switch
+        self.approvals = app.approvals
+        self.data_dir = Path(data_dir)
+        self._approved_calls: set[tuple[str, str]] = set()
+
+    @classmethod
+    def for_data_dir(cls, data_dir: Path) -> GovernanceBridge:
+        from loom_agent import Config, PersonalApp
+
+        kernel = PersonalApp(Config(data_dir=Path(data_dir)))
+        return cls(kernel, Path(data_dir))
+
+    @staticmethod
+    def _hash(tool: str, args: dict[str, Any]) -> str:
+        payload = json.dumps({"tool": tool, "args": args}, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha256(payload.encode()).hexdigest()
+
+    def propose(self, tool: str, args: dict[str, Any], effect: Effect | str, cost: float = 0.0):
+        plan = Plan(f"execute {tool}", (PlanStep(tool, Effect(effect).value, cost, {"tool": tool, "args": args}),),
+                    f"parameters hash {self._hash(tool, args)}")
+        return self.approvals.create(plan)
+
+    def approve(self, approval_id: str, plan_hash: str) -> bool:
+        ok = self.approvals.approve(approval_id, plan_hash)
+        approval = self.approvals.show(approval_id)
+        if approval:
+            step = approval.plan.steps[0]
+            self._approved_calls.add((step.payload["tool"], self._hash(step.payload["tool"], step.payload["args"])))
+        return ok
+
+    def approve_call(self, tool: str, args: dict[str, Any], effect: Effect | str) -> None:
+        approval = self.propose(tool, args, effect)
+        self.approve(approval.approval_id, approval.plan_hash)
+
+    def authorize(self, tool: str, args: dict[str, Any], effect: Effect | str, cost: float = 0.0,
+                  approved: bool = False) -> bool:
+        effect = Effect(effect)
+        self.switch.require(effect)
+        if effect in {Effect.read, Effect.propose}:
+            return True
+        call_hash = self._hash(tool, args)
+        if approved and (tool, call_hash) not in self._approved_calls:
+            self.approve_call(tool, args, effect)
+        if (tool, call_hash) not in self._approved_calls:
+            self.journal.append("governance_denied", {"tool": tool, "effect": effect.value,
+                                                        "parameters_hash": call_hash, "reason": "approval_required"})
+            raise PermissionError("plan approval required or call already completed for effect and parameters hash")
+        self.budget.reserve(money=cost, reach=1 if effect is Effect.external else 0)
+        self.journal.append("governance_authorized", {"tool": tool, "effect": effect.value,
+                                                        "parameters_hash": call_hash})
+        self._approved_calls.remove((tool, call_hash))
+        return True
+
+    def stop(self) -> None:
+        self.switch.stop()
+
+    def memory_add(self, content: str, *, source: str = "explicit"):
+        claim_id = self.memory.add("runtime", "memory", content, source=source)
+        claim = self.memory.show(claim_id)
+        self.journal.append("memory_projection", {"claim_id": claim_id, "source": source,
+                                                    "status": claim.status if claim else "unknown"})
+        return claim
+
+    def memory_forget(self, claim_id: str) -> None:
+        self.switch.require(Effect.irreversible)
+        self.memory.forget(claim_id)
+        self.journal.append("memory_forget", {"claim_id": claim_id})

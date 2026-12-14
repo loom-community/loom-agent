@@ -98,6 +98,7 @@ class Sentinel:
         vault: CredentialVault | None = None,
         persistent_approvals_file: Path | None = None,
         memory: MemoryStore | None = None,
+        governance: Any | None = None,
     ):
         self.settings = settings
         self.policy = Policy(settings)
@@ -105,6 +106,7 @@ class Sentinel:
         self.ui = ui
         self.vault = vault
         self.memory = memory
+        self.governance = governance
         # private data was read in these conversations; per conversation, because one agent
         # loop per thread shares this Sentinel and clearing a side chat must not forget
         # what another conversation read
@@ -555,6 +557,22 @@ class Sentinel:
             if not retry_allowed:
                 decision = Decision.DENY
                 reasons.append("automatic retry target or eligibility changed while waiting")
+
+        if decision != Decision.DENY and self.governance is not None:
+            try:
+                from loom_agent.policy_ext import Effect
+
+                memory_write = tool.name in {"remember", "profile_doc"} and (
+                    tool.name == "remember" or args.get("action") == "update"
+                )
+                effect = (Effect.external if assessment.egress else
+                          Effect.irreversible if tool.name == "forget" else
+                          Effect.write if assessment.risk in {RiskLevel.SENSITIVE, RiskLevel.MODERATE}
+                          or memory_write else Effect.read)
+                self.governance.authorize(tool.name, args, effect, approved=approved is True)
+            except PermissionError as exc:
+                decision = Decision.DENY
+                reasons.append(str(exc))
 
         if self.reviewer is not None:
             self.reviewer.observe(
