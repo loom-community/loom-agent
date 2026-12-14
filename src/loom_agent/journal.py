@@ -20,8 +20,15 @@ def _digest(value: object) -> str:
     return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
 
 
+def _redact_text_match(match: re.Match[str]) -> str:
+    secret = match.group(2)
+    if secret.startswith("[redacted-sha256:"):
+        return match.group(0)
+    return f"{match.group(1)}=[redacted-sha256:{_digest(secret)}]"
+
+
 def redact(value: Any) -> Any:
-    """Replace likely secrets with one-way hashes before persistence."""
+    """Replace likely secrets with one-way hashes before persistence; safely repeatable."""
     if isinstance(value, dict):
         return {
             str(key): (
@@ -32,9 +39,7 @@ def redact(value: Any) -> Any:
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, str):
-        return _SECRET_TEXT.sub(
-            lambda match: f"{match.group(1)}=[redacted-sha256:{_digest(match.group(2))}]", value
-        )
+        return _SECRET_TEXT.sub(_redact_text_match, value)
     return value
 
 

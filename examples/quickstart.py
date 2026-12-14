@@ -1,8 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loom_agent.app import PersonalApp
-from loom_agent.config import Config
+from loom_agent import Config, PersonalApp
 
 with TemporaryDirectory() as directory:
     app = PersonalApp(Config(data_dir=Path(directory)))

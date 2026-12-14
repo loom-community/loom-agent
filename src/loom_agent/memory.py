@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .journal import Journal
+from .journal import Journal, redact
 
 ACTIVE = "active"
 QUARANTINE = "quarantine"
@@ -42,6 +42,7 @@ class Memory:
         db.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(db)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA secure_delete=ON")
         self._schema()
 
     def _schema(self) -> None:
@@ -78,6 +79,11 @@ class Memory:
         if not 0 <= confidence <= 1:
             raise ValueError("confidence must be between zero and one")
         claim_id = claim_id or str(uuid.uuid4())
+        # Redact claim text once, before it can reach the journal, SQLite, profile, or CLI.
+        # The journal representation is therefore also the canonical rebuild representation.
+        subject = redact(subject)
+        predicate = redact(predicate)
+        obj = redact(obj)
         status = ACTIVE
         if source == "external" or (
             source == "inferred" and confidence < INFERRED_PROMOTION_CONFIDENCE
@@ -155,6 +161,9 @@ class Memory:
         if old is None:
             raise KeyError(claim_id)
         new_id = self.add(old.subject, old.predicate, obj, source="explicit", supersedes=claim_id)
+        self.journal.append(
+            "supersede", {"old_claim_id": claim_id, "new_claim_id": new_id}
+        )
         self.conn.execute("UPDATE claims SET status=? WHERE id=?", (SUPERSEDED, claim_id))
         self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, new_id))
         self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (new_id,))
@@ -233,31 +242,62 @@ class Memory:
     def rebuild(self) -> None:
         self.conn.execute("DELETE FROM confirmations")
         self.conn.execute("DELETE FROM claims")
+        records = list(self.journal.records())
         tombstones = {
             record["payload"]["claim_id"]
-            for record in self.journal.records()
+            for record in records
             if record["kind"] == "tombstone"
         }
-        for record in self.journal.records():
-            if record["kind"] != "claim":
-                continue
-            payload = record["payload"]
-            if payload["id"] in tombstones:
-                continue
-            self.conn.execute(
-                "INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (
-                    payload["id"],
-                    payload["subject"],
-                    payload["predicate"],
-                    payload["object"],
-                    payload["source"],
-                    payload["confidence"],
-                    payload["status"],
-                    payload["supersedes"],
-                    payload["created_at"],
-                    record["seq"],
-                ),
-            )
+        for record in records:
+            if record["kind"] == "claim":
+                payload = record["payload"]
+                if payload["id"] in tombstones:
+                    continue
+                self.conn.execute(
+                    "INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        payload["id"],
+                        payload["subject"],
+                        payload["predicate"],
+                        payload["object"],
+                        payload["source"],
+                        payload["confidence"],
+                        payload["status"],
+                        payload["supersedes"],
+                        payload["created_at"],
+                        record["seq"],
+                    ),
+                )
+                conflicts = self.conn.execute(
+                    "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? "
+                    "AND status=? AND id<>?",
+                    (
+                        payload["subject"],
+                        payload["predicate"],
+                        payload["object"],
+                        ACTIVE,
+                        payload["id"],
+                    ),
+                ).fetchall()
+                for conflict in conflicts:
+                    self.conn.execute(
+                        "INSERT INTO confirmations(claim_id,conflicting_claim_id,reason) "
+                        "VALUES (?,?,?)",
+                        (payload["id"], conflict["id"], "contradiction requires confirmation"),
+                    )
+                if payload["supersedes"] and payload["supersedes"] not in tombstones:
+                    self.conn.execute(
+                        "INSERT INTO confirmations(claim_id,conflicting_claim_id,reason) "
+                        "VALUES (?,?,?)",
+                        (payload["id"], payload["supersedes"], "supersede requires confirmation"),
+                    )
+            elif record["kind"] == "supersede":
+                old_id = record["payload"]["old_claim_id"]
+                new_id = record["payload"]["new_claim_id"]
+                if old_id in tombstones or new_id in tombstones:
+                    continue
+                self.conn.execute("UPDATE claims SET status=? WHERE id=?", (SUPERSEDED, old_id))
+                self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, new_id))
+                self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (new_id,))
         self.conn.commit()
         self._render()

@@ -108,3 +108,41 @@ def test_rebuild_restores_claim_set(tmp_path):
     rebuilt = Memory(tmp_path / "memory.sqlite", journal, tmp_path / "profile.md")
     rebuilt.rebuild()
     assert {claim.id for claim in rebuilt.list(True)} == ids
+
+
+def test_secret_claim_is_redacted_everywhere_before_and_after_forget(tmp_path):
+    memory, _ = ledger(tmp_path)
+    secret = "sk-acceptance-fake-99999"
+    claim_id = memory.add("user", "note", f"api_key={secret}")
+
+    def assert_secret_absent():
+        for path in tmp_path.rglob("*"):
+            if path.is_file():
+                assert secret.encode() not in path.read_bytes(), path
+
+    assert_secret_absent()
+    claim = memory.show(claim_id)
+    assert claim is not None and "[redacted-sha256:" in claim.object
+    assert claim.object in memory.profile.read_text()
+    memory.forget(claim_id)
+    assert_secret_absent()
+
+
+def test_correct_and_confirmations_survive_rebuild(tmp_path):
+    memory, journal = ledger(tmp_path)
+    old = memory.add("user", "city", "Paris")
+    memory.add("user", "city", "Tokyo")
+    new = memory.correct(old, "London")
+    before = {(claim.id, claim.status) for claim in memory.list(True)}
+    confirmations = memory.conn.execute("SELECT COUNT(*) FROM confirmations").fetchone()[0]
+    profile = memory.profile.read_text()
+    memory.conn.close()
+    (tmp_path / "memory.sqlite").unlink()
+
+    rebuilt = Memory(tmp_path / "memory.sqlite", journal, tmp_path / "profile.md")
+    rebuilt.rebuild()
+    assert {(claim.id, claim.status) for claim in rebuilt.list(True)} == before
+    assert rebuilt.show(old).status == "superseded"
+    assert rebuilt.show(new).status == "active"
+    assert rebuilt.profile.read_text() == profile
+    assert rebuilt.conn.execute("SELECT COUNT(*) FROM confirmations").fetchone()[0] == confirmations
