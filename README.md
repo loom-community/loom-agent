@@ -9,6 +9,16 @@ connector products are separate deliverables; this Python package is not the pro
 The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
 tracking policy for future copied components.
 
+## Selective client base
+
+The client base under `clients/loom-agent/` is cloned from nanoMuse at the commit recorded
+in `THIRD_PARTY_NOTICES.md`, with the upstream GPL-3.0-or-later notices retained. The
+selective maintenance policy freezes the imported client for use, while incremental product
+work continues in the Python governance kernel and Chinese connectors. Relay persistence of
+content is a known difference reserved for P4. Internal nanoMuse module names remain where
+they are part of upstream paths or protocols; visible Web and package branding is
+loom-agent.
+
 The package now declares the published PyPI runtime `loom-runtime>=0.0.5`; `uv.lock` pins
 the published 0.0.5 artifact. The sibling `../loom` checkout remains useful for framework
 development, but is not a runtime dependency of this package.

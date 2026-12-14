@@ -8,6 +8,9 @@
   Python package is the governance-kernel component rather than the product UI.
 - Switched project licensing metadata and `LICENSE` to GPL-3.0-only; added third-party notice
   tracking with a reserved nanoMuse entry.
+- Added the selective nanoMuse client base under `clients/loom-agent/`, recorded its source
+  commit and preserved upstream notices. Web and desktop branding now identifies loom-agent;
+  the Android build remains blocked by the imported `:rclone:` dependency.
 
 ## 0.1.0 — M3 baseline (proposed)
 
