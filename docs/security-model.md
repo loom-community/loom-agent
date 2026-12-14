@@ -32,7 +32,8 @@ also journaled.
 
 ## License and nanoMuse boundary
 
-This project is Apache-2.0 as indicated by `LICENSE`. nanoMuse was consulted only for
-high-level architectural ideas. No nanoMuse source code, prose, assets, or implementation
-is copied into this repository. Any future integration must preserve provenance and license
-review; this project does not relicense upstream material.
+This project is GPL-3.0-only as indicated by `LICENSE`. nanoMuse is GPL-3.0; it was consulted
+only for high-level architectural ideas so far. No nanoMuse source code, prose, assets, or
+implementation is currently copied into this repository. If copying begins, each copied
+file must be recorded in `THIRD_PARTY_NOTICES.md`, retain its copyright notices, and preserve
+the applicable GPL terms.

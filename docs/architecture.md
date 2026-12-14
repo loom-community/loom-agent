@@ -26,6 +26,7 @@ are visible. `Ctrl-C` exits cleanly and no system daemon is installed.
 
 ## M5 packaging boundary
 
-The Python package is the authoritative implementation. npm, PyInstaller, CI matrix, and
-SHA-256 binary manifest work are release preparation proposals only and are not claimed to
-exist until separately implemented and verified.
+The Python package is the governance-kernel implementation, not the product UI. The product
+shape is a Flutter client connected to the governance daemon and approved connectors. npm,
+PyInstaller, CI matrix, and SHA-256 binary manifest work are distribution preparation assets;
+they do not replace the Flutter client or daemon architecture.

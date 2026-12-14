@@ -5,7 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "loom-agent"
 version = "0.1.0"
-description = "Personal LOOM agent with an auditable memory ledger"
+description = "GPL-3.0 governance kernel daemon for a Flutter personal-agent client"
+license = { file = "LICENSE" }
 requires-python = ">=3.12"
 dependencies = ["loom-runtime>=0.0.5"]
 

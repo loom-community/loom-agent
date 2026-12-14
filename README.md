@@ -1,10 +1,13 @@
 # loom-agent
 
-`loom-agent` is a personal agent built around an auditable memory ledger, a local daily
-digest, and plan-bound approvals. M1 provides durable claims and deletion closure; M2 adds
-three read-only sources and foreground scheduling; M3 adds effect gates, capability grants,
-dual daily budgets, and a file-backed kill switch. This is not a daemon or installed system
-service.
+`loom-agent` is the governance kernel for a multi-endpoint personal-agent product: a Flutter
+client, a governance daemon, and connectors. This repository contains the Python governance
+kernel and its auditable memory ledger, local digest, plan-bound approvals, effect gates,
+capability grants, dual daily budgets, and file-backed kill switch. The Flutter client and
+connector products are separate deliverables; this Python package is not the product UI.
+
+The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
+tracking policy for future copied components.
 
 The package now declares the published PyPI runtime `loom-runtime>=0.0.5`; `uv.lock` pins
 the published 0.0.5 artifact. The sibling `../loom` checkout remains useful for framework

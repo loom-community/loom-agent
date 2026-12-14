@@ -1,8 +1,8 @@
 {
   "name": "@loom-community/loom-agent",
   "version": "0.1.0",
-  "description": "Personal LOOM agent: auditable memory ledger, plan-level approvals, dual daily budgets, kill switch. npm distribution is preparation-only; platform binaries are not published yet.",
-  "license": "Apache-2.0",
+  "description": "GPL-3.0 governance-kernel distribution helper for the Flutter personal-agent client; preparation-only.",
+  "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/loom-community/loom-agent.git"

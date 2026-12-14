@@ -28,7 +28,7 @@ This is a preparation checklist. Do not publish or tag without explicit user con
 
 ## Metadata and legal gates
 
-- [x] Keep Apache-2.0 `LICENSE` and confirm package metadata describes the personal agent.
+- [x] Keep GPL-3.0-only `LICENSE` and confirm package metadata describes the governance kernel.
 - [x] Suggested first release version: `0.1.0`; tagging still requires user confirmation.
 - [x] Add M1–M3 entries to `CHANGELOG.md`.
 - [x] Review repository description/topics and release notes; repository metadata changes remain a release-owner action.

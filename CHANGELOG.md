@@ -4,6 +4,10 @@
 
 - Added architecture, security-model, experiment placeholder, and release checklist docs.
 - Documented the published-runtime dependency transition and packaging work; packaging remains preparation-only.
+- Product positioning now names a Flutter client, governance daemon, and connectors; the
+  Python package is the governance-kernel component rather than the product UI.
+- Switched project licensing metadata and `LICENSE` to GPL-3.0-only; added third-party notice
+  tracking with a reserved nanoMuse entry.
 
 ## 0.1.0 — M3 baseline (proposed)
 
