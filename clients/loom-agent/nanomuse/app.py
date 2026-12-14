@@ -457,10 +457,10 @@ class NanoMuseApp:
         )
         if self.memory is not None:
             tools.add(
-                Remember(store=self.memory, governance=self.governance),
+                Remember(store=self.memory, governance=self.governance, source="explicit"),
                 Recall(store=self.memory),
                 Forget(store=self.memory, governance=self.governance),
-                ProfileDoc(docs=self.docs),
+                ProfileDoc(docs=self.docs, governance=self.governance),
             )
         if s.connectors.email.enabled:
             tools.add(

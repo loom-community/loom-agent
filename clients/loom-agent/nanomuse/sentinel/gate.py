@@ -560,6 +560,7 @@ class Sentinel:
 
         if decision != Decision.DENY and self.governance is not None:
             try:
+                from loom_agent.budget_ext import BudgetExceeded
                 from loom_agent.policy_ext import Effect
 
                 memory_write = tool.name in {"remember", "profile_doc"} and (
@@ -569,8 +570,12 @@ class Sentinel:
                           Effect.irreversible if tool.name == "forget" else
                           Effect.write if assessment.risk in {RiskLevel.SENSITIVE, RiskLevel.MODERATE}
                           or memory_write else Effect.read)
-                self.governance.authorize(tool.name, args, effect, approved=approved is True)
-            except PermissionError as exc:
+                self.governance.authorize(
+                    tool.name, args, effect, cost=assessment.governance_cost,
+                    approved=approved is True, grant_scope=scope if settled_by == "grant" else None,
+                    auto=settled_by in {"auto", "unattended_local"},
+                )
+            except (PermissionError, BudgetExceeded) as exc:
                 decision = Decision.DENY
                 reasons.append(str(exc))
 

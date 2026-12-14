@@ -55,29 +55,37 @@ class GovernanceBridge:
         self.approve(approval.approval_id, approval.plan_hash)
 
     def authorize(self, tool: str, args: dict[str, Any], effect: Effect | str, cost: float = 0.0,
-                  approved: bool = False) -> bool:
+                  approved: bool = False, grant_scope: str | None = None,
+                  auto: bool = False) -> bool:
         effect = Effect(effect)
         self.switch.require(effect)
         if effect in {Effect.read, Effect.propose}:
             return True
         call_hash = self._hash(tool, args)
-        if approved and (tool, call_hash) not in self._approved_calls:
+        standing = grant_scope in {"once", "conversation", "session", "24h", "always"} or auto
+        if approved and not standing and (tool, call_hash) not in self._approved_calls:
             self.approve_call(tool, args, effect)
-        if (tool, call_hash) not in self._approved_calls:
+        if not standing and (tool, call_hash) not in self._approved_calls:
             self.journal.append("governance_denied", {"tool": tool, "effect": effect.value,
                                                         "parameters_hash": call_hash, "reason": "approval_required"})
             raise PermissionError("plan approval required or call already completed for effect and parameters hash")
         self.budget.reserve(money=cost, reach=1 if effect is Effect.external else 0)
         self.journal.append("governance_authorized", {"tool": tool, "effect": effect.value,
-                                                        "parameters_hash": call_hash})
-        self._approved_calls.remove((tool, call_hash))
+                                                        "parameters_hash": call_hash,
+                                                        "grant_scope": grant_scope or "",
+                                                        "auto": auto})
+        if not standing:
+            self._approved_calls.remove((tool, call_hash))
         return True
 
     def stop(self) -> None:
         self.switch.stop()
 
-    def memory_add(self, content: str, *, source: str = "explicit", runtime_id: str | None = None):
-        claim_id = self.memory.add("runtime", "memory", content, source=source)
+    def memory_add(self, content: str, *, source: str = "runtime", runtime_id: str | None = None,
+                   supersedes: str | None = None):
+        claim_source = source if source in {"explicit", "inferred", "external"} else "inferred"
+        claim_id = self.memory.add("runtime", "memory", content, source=claim_source,
+                                   supersedes=supersedes)
         claim = self.memory.show(claim_id)
         self.journal.append("memory_projection", {"claim_id": claim_id, "runtime_id": runtime_id or "",
                                                     "source": source,

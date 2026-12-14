@@ -53,6 +53,7 @@ class CallAssessment(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     # This call changes a permission boundary or a standing instruction.
     requires_explicit_approval: bool = False
+    governance_cost: float = 0.0
 
     def permits_retry(self, identity: str | None) -> bool:
         return bool(

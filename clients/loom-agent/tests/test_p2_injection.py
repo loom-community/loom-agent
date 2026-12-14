@@ -1,8 +1,15 @@
+import asyncio
+
 import pytest
 from loom_agent import Config, PersonalApp
 from loom_agent.policy_ext import Effect
 
+from nanomuse.config import SentinelSettings
 from nanomuse.governance import GovernanceBridge
+from nanomuse.schema import Function, RiskLevel, ToolCall, ToolResult
+from nanomuse.sentinel import AuditLog, Sentinel
+from nanomuse.tools.base import BaseTool, CallAssessment
+from nanomuse.ui import HeadlessUI
 
 
 def bridge(tmp_path):
@@ -58,3 +65,45 @@ def test_memory_projection_records_provenance_and_quarantine(tmp_path):
     assert external.status == "quarantine"
     gov.memory_forget(claim.id)
     assert any(r["kind"] in {"tombstone", "memory_forget"} for r in gov.journal.records())
+
+
+def test_memory_tool_field_ownership_and_profile_projection(tmp_path):
+    from nanomuse.memory.store import MemoryStore
+    from nanomuse.tools.memory_tools import Forget, ProfileDoc, Recall, Remember
+    store = MemoryStore(tmp_path / "runtime-memory.db")
+    assert not hasattr(Recall(store=store), "governance")
+    forget = Forget(store=store, governance=bridge(tmp_path))
+    assert hasattr(forget, "governance")
+    assert hasattr(ProfileDoc(docs=__import__("nanomuse.persona_docs", fromlist=["PersonaDocStore"]).PersonaDocStore(tmp_path)), "governance")
+    remember = Remember(store=store, governance=bridge(tmp_path))
+    result = asyncio.run(remember.execute(content="prefers tea", category="preference"))
+    assert result.ok
+
+
+class ExternalTool(BaseTool):
+    name: str = "external_test"
+    description: str = "external test"
+    risk: RiskLevel = RiskLevel.MODERATE
+    egress: bool = True
+    parameters: dict = {"type": "object", "properties": {"host": {"type": "string"}}}
+
+    def assess(self, args):
+        return CallAssessment(risk=self.risk, egress=True, egress_target=args.get("host"), summary="external")
+
+    async def execute(self, host: str = "", **_):
+        return ToolResult(output=host)
+
+
+def test_sentinel_catches_budget_exception_and_does_not_execute(tmp_path):
+    class BudgetGate:
+        def authorize(self, *args, **kwargs):
+            from loom_agent.budget_ext import BudgetExceeded
+            raise BudgetExceeded("money")
+
+    gate = Sentinel(SentinelSettings(always_ask_tools=["external_test"]),
+                    AuditLog(tmp_path / "audit.jsonl"), HeadlessUI(approve=True),
+                    governance=BudgetGate())
+    result = asyncio.run(gate.guard(ToolCall(function=Function(name="external_test",
+                                                               arguments='{"host":"example.invalid"}')),
+                                   ExternalTool()))
+    assert result.blocked and "money" in (result.error or "")

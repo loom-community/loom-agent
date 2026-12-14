@@ -42,6 +42,7 @@ class Remember(BaseTool):
     risk: RiskLevel = RiskLevel.SAFE
     store: MemoryStore
     governance: Any | None = None
+    source: str = "explicit"
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
@@ -64,6 +65,9 @@ class Remember(BaseTool):
                 )
                 if change is None or change.after is None:
                     return ToolResult.fail("memory content is empty")
+                if self.governance is not None:
+                    self.governance.memory_add(content, source=self.source,
+                                               runtime_id=change.after.id, supersedes=replaces)
                 return ToolResult(
                     output=f"Updated {replaces} → {change.after.id}: {change.after.content}"
                 )
@@ -75,13 +79,16 @@ class Remember(BaseTool):
                     [twin.id], content, category=category or twin.category, action="rewrite"
                 )
                 if change is not None and change.after is not None:
+                    if self.governance is not None:
+                        self.governance.memory_add(content, source=self.source,
+                                                   runtime_id=change.after.id, supersedes=twin.id)
                     return ToolResult(
                         output=f"Updated {twin.id} → {change.after.id}: {change.after.content} "
                         f"(was: {twin.content})"
                     )
             item = self.store.add(content, category=category or "general")
             if self.governance is not None:
-                self.governance.memory_add(content, source="explicit", runtime_id=item.id)
+                self.governance.memory_add(content, source=self.source, runtime_id=item.id)
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         note = ""
@@ -110,8 +117,6 @@ class Recall(BaseTool):
     risk: RiskLevel = RiskLevel.SAFE
     reads_private_data: bool = True
     store: MemoryStore
-    governance: Any | None = None
-
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
         a.summary = f"recall: {_short(args.get('query'))}"
@@ -136,6 +141,7 @@ class Forget(BaseTool):
     }
     risk: RiskLevel = RiskLevel.MODERATE
     store: MemoryStore
+    governance: Any | None = None
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         a = super().assess(args)
@@ -165,6 +171,9 @@ class Forget(BaseTool):
             items = self.store.matching(query)
             if not items:
                 return ToolResult(output=f"No memories matched '{query}'.")
+            if self.governance is not None:
+                for item in items:
+                    self.governance.memory_forget(item.id)
             self.store.forget_matching(query)
             lines = "\n".join(i.render() for i in items)
             return ToolResult(
@@ -198,6 +207,7 @@ class ProfileDoc(BaseTool):
     }
     risk: RiskLevel = RiskLevel.MODERATE
     docs: PersonaDocStore
+    governance: Any | None = None
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         action = str(args.get("action") or "read")
@@ -231,6 +241,9 @@ class ProfileDoc(BaseTool):
                 saved = self.docs.write(
                     doc, content, mode="replace" if mode == "replace" else "append"
                 )
+                if self.governance is not None:
+                    self.governance.memory_add(saved.content, source="runtime",
+                                               runtime_id=f"profile:{saved.name}")
                 return ToolResult(
                     output=f"Updated {saved.name.upper()}.md ({len(saved.content)} chars)."
                 )
