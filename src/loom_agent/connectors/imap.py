@@ -17,7 +17,7 @@ class ImapManifest:
     name: str = "imap"
     effect: str = "read"
     enabled: bool = False
-    allowed_commands: tuple[str, ...] = ("mail.search", "mail.fetch")
+    allowed_commands: tuple[str, ...] = ("mail.search",)
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ class ImapConnector:
     def _credentials(self) -> tuple[str, str, str]:
         host, user, password_ref = (os.environ.get(key, "") for key in
                                      ("LOOM_IMAP_HOST", "LOOM_IMAP_USER", "LOOM_IMAP_PASSWORD_REF"))
-        if not host or not user or not password_ref:
+        if not host or not user or not password_ref or not os.environ.get(password_ref):
             raise RuntimeError("IMAP credentials must be environment references")
         return host, user, password_ref
 

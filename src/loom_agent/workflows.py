@@ -93,7 +93,7 @@ def _default_model(candidates: list[Material]) -> Any:
 
 
 def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
-                 quiet: bool = False) -> dict[str, Any]:
+                 quiet: bool = False, connectors: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run the declared workflow once; journal failures and never promote source text to memory."""
     today = date.today().isoformat()
     spec = daily_digest_spec()
@@ -107,7 +107,7 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
         nonlocal stage, usage
         stage = node.id
         if node.id == "collect":
-            materials, skipped = collect(config)
+            materials, skipped = collect(config, connectors)
             return {"writes": {"materials": materials, "skipped": skipped}}
         if node.id == "script_gate":
             generated = any(r["kind"] == "digest" and r["payload"].get("date") == today

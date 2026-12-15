@@ -175,7 +175,7 @@ def search_web(query: str, *, max_results: int = 5) -> list[Material]:
     return [Material("web_search", str(row.get("href") or row.get("url") or "unknown"), datetime.now(UTC).isoformat(), str(row.get("body") or row.get("title") or ""), True) for row in rows]
 
 
-def collect(config: Any) -> tuple[list[Material], list[str]]:
+def collect(config: Any, connectors: dict[str, Any] | None = None) -> tuple[list[Material], list[str]]:
     items, skipped = [], []
     if config.sources.get("local_files"):
         try: items.extend(read_local_files(config.local_files, root=config.data_dir, max_bytes=config.max_file_bytes))
@@ -191,10 +191,21 @@ def collect(config: Any) -> tuple[list[Material], list[str]]:
     else: skipped.append("web_search disabled")
     # Optional connector adapters are injected by the application; their manifest defaults
     # remain disabled and each adapter owns its journal provenance.
-    for name, adapter_name, method in (("feishu", "feishu_connector", "list_calendar"),
-                                       ("dingtalk", "dingtalk_connector", "list_calendar"),
-                                       ("imap", "imap_connector", "search")):
-        adapter = getattr(config, adapter_name, None)
+    if connectors is None:
+        import os
+
+        from .connectors.dingtalk import DingTalkConnector
+        from .connectors.feishu import FeishuConnector
+        from .connectors.imap import ImapConnector
+        connectors = {}
+        if os.environ.get("LOOM_FEISHU_CLI"):
+            connectors["feishu"] = FeishuConnector(os.environ["LOOM_FEISHU_CLI"], config.data_dir / "journal.jsonl")
+        if os.environ.get("LOOM_DINGTALK_CLI"):
+            connectors["dingtalk"] = DingTalkConnector(os.environ["LOOM_DINGTALK_CLI"], config.data_dir / "journal.jsonl")
+        if os.environ.get("LOOM_IMAP_HOST"):
+            connectors["imap"] = ImapConnector(config.data_dir / "journal.jsonl")
+    for name, method in (("feishu", "list_calendar"), ("dingtalk", "list_calendar"), ("imap", "search")):
+        adapter = connectors.get(name)
         if adapter is None:
             continue
         try:
