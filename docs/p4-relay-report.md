@@ -29,13 +29,16 @@ not persist every frame.
 `loom_agent.connectors.relay.RouteOnlyRelay` is a separate opt-in layer. It persists only:
 
 - account/device pairing and revocation state;
-- journal routing metadata: account, sender, target, frame type, and SHA-256 of the complete
-  frame payload.
+- journal routing metadata: hashes of account, sender, and target, a SHA-256 of the complete
+  frame payload, and a SHA-256 of the whitelisted frame type.
 
 It returns the original frame to the caller for in-memory delivery but never writes `body`,
 `args`, message text, memory content, file content, or attachment bytes to its state file or
-journal. Revocation is checked before every route and takes effect immediately. A device can
-use `DeviceBridge(..., relay=None)` without a relay.
+journal. Frame types are restricted to `ping`, `message`, `event`, `device.result`, `result`,
+and `call`; unknown types are rejected before routing. Revocation is checked for both sender
+and target before every route and takes effect immediately. The runtime target is registered
+like any other device and is not a revocation bypass. A device can use
+`DeviceBridge(..., relay=None)` without a relay.
 
 ## Android device bridge protocol
 
@@ -49,9 +52,9 @@ quarantined by the governance memory policy and is never automatically promoted 
 
 ```text
 .venv/bin/pytest -q tests/test_p4_relay.py
-5 passed
+10 passed
 .venv/bin/pytest -q
-115 passed
+120 passed
 ```
 
 The route-only test writes a frame containing `secret body`, then asserts that the state file

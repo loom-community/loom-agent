@@ -78,3 +78,22 @@ def test_sensitive_frame_body_never_enters_journal_or_state(tmp_path):
     relay.route("acct", "phone", "desktop", {"type": "event", "body": {"text": sensitive}})
     assert sensitive not in relay.journal.path.read_text()
     assert sensitive not in tmp_path.joinpath("route.json").read_text()
+
+
+def test_denial_does_not_leak_sensitive_identifiers(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    sensitive_target = "TOP-SECRET-TARGET"
+    with pytest.raises(PermissionError):
+        relay.route("acct", "phone", sensitive_target, {"type": "ping"})
+    assert sensitive_target not in relay.journal.path.read_text()
+    assert any(r["kind"] == "relay_route_denied" for r in relay.journal.records())
+
+
+def test_runtime_target_must_be_registered_and_not_revoked(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    bridge = DeviceBridge("phone", relay=relay, account_id="acct")
+    relay.revoke("acct", "runtime")
+    with pytest.raises(PermissionError, match="revoked"):
+        bridge.handle({"kind": "sms.search", "query": "meeting"}, result=[])

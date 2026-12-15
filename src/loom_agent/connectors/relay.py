@@ -56,19 +56,19 @@ class RouteOnlyRelay:
             raise PermissionError("device is revoked or not paired")
 
     def _deny(self, account_id: str, sender: str, target: str, reason: str) -> None:
-        self.journal.append("relay_route_denied", {"account": account_id, "from": sender,
-                                                     "to": target, "reason": reason})
+        digest = lambda value: hashlib.sha256(str(value).encode()).hexdigest()
+        self.journal.append("relay_route_denied", {"account_sha256": digest(account_id),
+                                                     "from_sha256": digest(sender),
+                                                     "to_sha256": digest(target),
+                                                     "reason": reason})
 
     def route(self, account_id: str, sender: str, target: str, frame: dict[str, Any]) -> dict[str, Any]:
         self._check(account_id, sender)
         try:
             self._check(account_id, target)
         except PermissionError:
-            if target == "runtime":
-                pass
-            else:
-                self._deny(account_id, sender, target, "target revoked or not paired")
-                raise
+            self._deny(account_id, sender, target, "target revoked or not paired")
+            raise
         frame_type = frame.get("type")
         if frame_type not in _FRAME_TYPES:
             self._deny(account_id, sender, target, "unknown frame type")
@@ -87,6 +87,8 @@ class RouteOnlyRelay:
 class DeviceBridge:
     def __init__(self, device_id: str, relay: RouteOnlyRelay | None, account_id: str = ""):
         self.device_id, self.relay, self.account_id = device_id, relay, account_id
+        if relay is not None and account_id:
+            relay.pair(account_id, "runtime")
 
     def handle(self, request: dict[str, Any], *, result: Any) -> dict[str, Any]:
         kind = str(request.get("kind", ""))
