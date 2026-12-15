@@ -9,9 +9,29 @@ the governance kernel, not the product UI.
 The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
 tracking policy for future copied components.
 
-P2 governance injection is in progress. The design and implementation notes describe the
-intended runtime-boundary integration, but this repository does not claim that every listed
-control is already enforced in a released product.
+## P2 governance status
+
+The P2 runtime boundary is enforced and covered by deterministic evidence:
+
+- source is classified at runtime, and external material is quarantined;
+- tool pricing comes from the registered tool class, never model arguments;
+- `supersedes` maps runtime memory ids to kernel claim ids;
+- the kernel ledger is written before the runtime projection;
+- standing grants persist their tool, scope, target, conversation, and parameter hash;
+- journal verification and replay detect tampering and restore claim state.
+
+The evidence is `67` P2/Sentinel tests, `106` kernel regression tests, and the reproducible
+journal replay command in `docs/p2-injection-report.md`.
+
+## P3 Feishu connector (read-only first)
+
+The first Feishu connector phase uses an injected `lark-cli` subprocess adapter. Its manifest
+is disabled by default and permits only `calendar.list` and `tasks.list`, with each material
+carrying a `feishu:<kind>:<id>` citation and a journal record. `--as user` and `--as bot`
+identities are mutually exclusive and never share credentials. Message sending is draft-only:
+it creates a `propose` plan hash and approval interface; no unapproved send path exists and this
+phase never sends to a real tenant. Deterministic fake-CLI tests cover the adapter and fail-closed
+command errors. Real tenant credentials are intentionally not part of the repository.
 
 ## Selective client base
 
