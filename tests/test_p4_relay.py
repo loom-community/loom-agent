@@ -97,3 +97,23 @@ def test_runtime_target_must_be_registered_and_not_revoked(tmp_path):
     relay.revoke("acct", "runtime")
     with pytest.raises(PermissionError, match="revoked"):
         bridge.handle({"kind": "sms.search", "query": "meeting"}, result=[])
+
+
+def test_successful_route_journal_hides_identifiers(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    relay.pair("acct", "desktop")
+    relay.route("acct", "phone", "desktop", {"type": "ping"})
+    raw = relay.journal.path.read_text()
+    assert "phone" not in raw and "desktop" not in raw and "acct" not in raw
+
+
+def test_revoked_runtime_is_not_resurrected_by_new_bridge(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    relay.pair("acct", "runtime")
+    relay.revoke("acct", "runtime")
+    restarted = RouteOnlyRelay(tmp_path / "route.json")
+    bridge = DeviceBridge("phone", relay=restarted, account_id="acct")
+    with pytest.raises(PermissionError, match="revoked"):
+        bridge.handle({"kind": "sms.search", "query": "meeting"}, result=[])
