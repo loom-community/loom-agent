@@ -1,7 +1,6 @@
 # loom-agent
 
-`loom-agent` is the governance kernel for a multi-endpoint personal-agent product: a Flutter
-client, a governance daemon, and connectors. This repository contains the Python governance
+`loom-agent` is a multi-endpoint personal agent with a LOOM governance kernel. This repository contains the Python governance
 kernel and its auditable memory ledger, local digest, plan-bound approvals, effect gates,
 capability grants, dual daily budgets, and file-backed kill switch. The Flutter client and
 connector products are separate deliverables; this Python package is not the product UI.
@@ -9,9 +8,9 @@ connector products are separate deliverables; this Python package is not the pro
 The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
 tracking policy for future copied components.
 
-P2 injects this kernel into the imported Python runtime's agent loop and Sentinel. Tool effects,
-plan hashes, approvals, memory writes, dual budgets, journal evidence, and the file kill switch
-are enforced at the runtime boundary. See `docs/p2-injection-report.md`.
+P2 governance injection is in progress. The design and implementation notes describe the
+intended runtime-boundary integration, but this repository does not claim that every listed
+control is already enforced in a released product.
 
 ## Selective client base
 
@@ -26,6 +25,13 @@ loom-agent.
 The package now declares the published PyPI runtime `loom-runtime>=0.0.5`; `uv.lock` pins
 the published 0.0.5 artifact. The sibling `../loom` checkout remains useful for framework
 development, but is not a runtime dependency of this package.
+
+## Status
+
+`loom-agent` is in development and has not been published to npm or PyPI. No release is being
+claimed here. The selective nanoMuse base and the Python governance kernel are active development
+surfaces. See the [LOOM documentation site](https://loom-community.github.io/docs/zh/loom-agent/)
+for the bilingual guide.
 
 ## Development
 
