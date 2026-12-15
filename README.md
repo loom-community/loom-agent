@@ -23,6 +23,19 @@ The P2 runtime boundary is enforced and covered by deterministic evidence:
 The evidence is `67` P2/Sentinel tests, `106` kernel regression tests, and the reproducible
 journal replay command in `docs/p2-injection-report.md`.
 
+## Connector matrix
+
+| Connector | Read surface | Default | Send/write | Verification boundary |
+| --- | --- | --- | --- | --- |
+| Feishu | calendar/tasks via fake `lark-cli` | off | draft-only plan | fake CLI; no tenant |
+| DingTalk | calendar/tasks via fake `dws` | off | draft-only plan | fake CLI; no tenant |
+| IMAP | read-only mailbox search; credentials via env reference | off | draft-only plan | fake IMAP; no mailbox |
+| ICS | local read-only parser with RRULE subset | config-controlled | none | local fixtures |
+
+Enabled connector materials are external, journaled with citations, and never promoted to
+memory automatically. Digest integration uses the same citation-bearing Material path; real
+tenant credentials, external sends, and production mailbox behavior remain unverified.
+
 ## P3 Feishu connector (read-only first)
 
 The first Feishu connector phase uses an injected `lark-cli` subprocess adapter. Its manifest

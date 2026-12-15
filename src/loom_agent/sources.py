@@ -189,4 +189,20 @@ def collect(config: Any) -> tuple[list[Material], list[str]]:
         try: items.extend(search_web(config.web_search_query, max_results=config.web_search_max_results))
         except RuntimeError as exc: skipped.append(str(exc))
     else: skipped.append("web_search disabled")
+    # Optional connector adapters are injected by the application; their manifest defaults
+    # remain disabled and each adapter owns its journal provenance.
+    for name, adapter_name, method in (("feishu", "feishu_connector", "list_calendar"),
+                                       ("dingtalk", "dingtalk_connector", "list_calendar"),
+                                       ("imap", "imap_connector", "search")):
+        adapter = getattr(config, adapter_name, None)
+        if adapter is None:
+            continue
+        try:
+            if name == "imap":
+                rows = getattr(adapter, method)("")
+            else:
+                rows = getattr(adapter, method)(as_bot="digest")
+            items.extend(Material(name, row.locator, row.timestamp, row.summary, True) for row in rows)
+        except (OSError, RuntimeError, ValueError) as exc:
+            skipped.append(f"{name}: {type(exc).__name__}")
     return items, skipped
