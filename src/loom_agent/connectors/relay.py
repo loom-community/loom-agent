@@ -12,6 +12,7 @@ from typing import Any
 from ..journal import Journal
 
 _READ_KINDS = {"sms.search", "contacts.search", "notifications.list"}
+_FRAME_TYPES = {"ping", "message", "event", "device.result", "result", "call"}
 
 
 class RouteOnlyRelay:
@@ -54,12 +55,28 @@ class RouteOnlyRelay:
         if device is None or device.get("revoked"):
             raise PermissionError("device is revoked or not paired")
 
+    def _deny(self, account_id: str, sender: str, target: str, reason: str) -> None:
+        self.journal.append("relay_route_denied", {"account": account_id, "from": sender,
+                                                     "to": target, "reason": reason})
+
     def route(self, account_id: str, sender: str, target: str, frame: dict[str, Any]) -> dict[str, Any]:
         self._check(account_id, sender)
+        try:
+            self._check(account_id, target)
+        except PermissionError:
+            if target == "runtime":
+                pass
+            else:
+                self._deny(account_id, sender, target, "target revoked or not paired")
+                raise
+        frame_type = frame.get("type")
+        if frame_type not in _FRAME_TYPES:
+            self._deny(account_id, sender, target, "unknown frame type")
+            raise ValueError("unknown frame type")
         payload = json.dumps(frame, sort_keys=True, ensure_ascii=False, default=str).encode()
         self.journal.append("relay_frame_routed", {"account": account_id, "from": sender,
                                                      "to": target, "payload_sha256": hashlib.sha256(payload).hexdigest(),
-                                                     "frame_type": frame.get("type", "")})
+                                                     "frame_type_sha256": hashlib.sha256(str(frame_type).encode()).hexdigest()})
         return frame
 
     def metadata(self, account_id: str) -> list[dict[str, Any]]:

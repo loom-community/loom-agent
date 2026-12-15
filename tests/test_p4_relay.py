@@ -1,4 +1,3 @@
-
 import pytest
 
 from loom_agent.connectors.relay import DeviceBridge, RouteOnlyRelay
@@ -7,11 +6,13 @@ from loom_agent.connectors.relay import DeviceBridge, RouteOnlyRelay
 def test_route_only_never_persists_frame_content(tmp_path):
     relay = RouteOnlyRelay(tmp_path / "route.json")
     relay.pair("acct", "phone")
+    relay.pair("acct", "desktop")
     frame = {"type": "message", "from": "phone", "to": "desktop", "body": {"text": "secret body"}}
     routed = relay.route("acct", "phone", "desktop", frame)
     assert routed["body"]["text"] == "secret body"
     raw = (tmp_path / "route.json").read_text()
     assert "secret body" not in raw and "body" not in raw
+    assert "secret body" not in relay.journal.path.read_text()
     assert relay.metadata("acct")[0]["payload_sha256"]
 
 
@@ -48,3 +49,32 @@ def test_device_bridge_rejects_write_kinds(tmp_path):
     bridge = DeviceBridge("phone", relay=None)
     with pytest.raises(PermissionError, match="read-only"):
         bridge.handle({"kind": "sms.send", "text": "do not send"}, result=[])
+
+
+def test_revoked_target_is_rejected_and_journaled(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    relay.pair("acct", "desktop")
+    relay.revoke("acct", "desktop")
+    with pytest.raises(PermissionError, match="revoked"):
+        relay.route("acct", "phone", "desktop", {"type": "ping"})
+    assert any(r["kind"] == "relay_route_denied" for r in relay.journal.records())
+
+
+def test_unknown_frame_type_is_rejected_without_journal_content(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    relay.pair("acct", "desktop")
+    with pytest.raises(ValueError, match="frame type"):
+        relay.route("acct", "phone", "desktop", {"type": "unknown", "body": "secret"})
+    assert "secret" not in relay.journal.path.read_text()
+
+
+def test_sensitive_frame_body_never_enters_journal_or_state(tmp_path):
+    relay = RouteOnlyRelay(tmp_path / "route.json")
+    relay.pair("acct", "phone")
+    relay.pair("acct", "desktop")
+    sensitive = "TOP-SECRET-ROUTE-BODY"
+    relay.route("acct", "phone", "desktop", {"type": "event", "body": {"text": sensitive}})
+    assert sensitive not in relay.journal.path.read_text()
+    assert sensitive not in tmp_path.joinpath("route.json").read_text()
