@@ -52,11 +52,12 @@ quarantined by the governance memory policy and is never automatically promoted 
 
 ```text
 .venv/bin/pytest -q tests/test_p4_relay.py
-10 passed
+12 passed
 .venv/bin/pytest -q
-120 passed
+125 passed
 ```
 
-The route-only test writes a frame containing `secret body`, then asserts that the state file
-contains neither that string nor a `body` field. Revocation and read-only bridge tests assert
-immediate denial. This phase does not contact a real tenant or send messages.
+The route-only tests assert that neither state nor journal contains sensitive frame bodies or
+raw identifiers. Pair/revoke and routed/denied metadata use hashes. Runtime is registered like
+other devices and is not resurrected after persisted revocation. Revocation and read-only bridge
+tests assert immediate denial. This phase does not contact a real tenant or send messages.
