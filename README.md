@@ -2,8 +2,9 @@
 
 `loom-agent` is a multi-endpoint personal agent with a LOOM governance kernel. This repository contains the Python governance
 kernel and its auditable memory ledger, local digest, plan-bound approvals, effect gates,
-capability grants, dual daily budgets, and file-backed kill switch. The Flutter client and
-connector products are separate deliverables; this Python package is not the product UI.
+capability grants, dual daily budgets, and file-backed kill switch. The selective nanoMuse
+multi-endpoint base and connector surfaces are separate product layers; this Python package is
+the governance kernel, not the product UI.
 
 The project is licensed under GPL-3.0-only. See `THIRD_PARTY_NOTICES.md` for the source
 tracking policy for future copied components.
@@ -30,7 +31,7 @@ development, but is not a runtime dependency of this package.
 
 `loom-agent` is in development and has not been published to npm or PyPI. No release is being
 claimed here. The selective nanoMuse base and the Python governance kernel are active development
-surfaces. See the [LOOM documentation site](https://loom-community.github.io/docs/zh/loom-agent/)
+surfaces. See the [LOOM documentation site](https://loom-community.github.io/docs/loom-agent/)
 for the bilingual guide.
 
 ## Development

@@ -1,6 +1,6 @@
 # loom-agent
 
-`loom-agent` 是带有 LOOM 治理内核的多端 personal agent。仓库包含 Python 治理内核、可审计 memory ledger、本地 digest、绑定计划的审批、effect gate、能力授权、双重日预算和文件 kill switch。Flutter 客户端与连接器是独立交付物，本 Python 包不是产品 UI。
+`loom-agent` 是带有 LOOM 治理内核的多端 personal agent。仓库包含 Python 治理内核、可审计 memory ledger、本地 digest、绑定计划的审批、effect gate、能力授权、双重日预算和文件 kill switch。选择性 nanoMuse 多端基座与连接器是独立产品层，本 Python 包是治理内核而不是产品 UI。
 
 项目采用 GPL-3.0-only。未来复制组件的来源追踪策略见 `THIRD_PARTY_NOTICES.md`。
 
