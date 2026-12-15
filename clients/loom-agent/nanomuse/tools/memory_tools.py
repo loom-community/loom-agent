@@ -36,7 +36,6 @@ class Remember(BaseTool):
                 "type": "string",
                 "description": "id (m_xxxxxxxx) of an existing memory this one updates",
             },
-            "source": {"type": "string", "enum": ["explicit", "inferred", "external"]},
         },
         "required": ["content"],
     }
@@ -54,7 +53,7 @@ class Remember(BaseTool):
 
     async def execute(
         self, content: str = "", category: str = "general", replaces: str = "",
-        source: str = "explicit", **_: Any
+        **_: Any
     ) -> ToolResult:
         try:
             if replaces:
@@ -63,7 +62,7 @@ class Remember(BaseTool):
                     return ToolResult.fail(f"no memory with id {replaces}")
                 ledger_claim = None
                 if self.governance is not None:
-                    ledger_claim = self.governance.memory_add(content, source=source,
+                    ledger_claim = self.governance.memory_add(content, source="inferred",
                                                               runtime_id=f"pending:{replaces}",
                                                               supersedes=replaces)
                 change = self.store.replace(
@@ -82,7 +81,7 @@ class Remember(BaseTool):
                     break  # an exact repeat: add() hands back the existing line
                 ledger_claim = None
                 if self.governance is not None:
-                    ledger_claim = self.governance.memory_add(content, source=source,
+                    ledger_claim = self.governance.memory_add(content, source="inferred",
                                                               runtime_id=f"pending:{twin.id}",
                                                               supersedes=twin.id)
                 change = self.store.replace(
@@ -97,7 +96,7 @@ class Remember(BaseTool):
                     )
             ledger_claim = None
             if self.governance is not None:
-                ledger_claim = self.governance.memory_add(content, source=source)
+                ledger_claim = self.governance.memory_add(content, source="inferred")
             item = self.store.add(content, category=category or "general")
             if self.governance is not None:
                 self.governance.link_projection(ledger_claim.id, item.id)
@@ -250,12 +249,22 @@ class ProfileDoc(BaseTool):
             if action == "update":
                 if not content.strip():
                     return ToolResult.fail("content is required for action='update'")
-                saved = self.docs.write(
-                    doc, content, mode="replace" if mode == "replace" else "append"
-                )
+                ledger_claim = None
                 if self.governance is not None:
-                    self.governance.memory_add(saved.content, source="runtime",
-                                               runtime_id=f"profile:{saved.name}")
+                    ledger_claim = self.governance.memory_add(content, source="inferred",
+                                                              runtime_id=f"pending:profile:{doc}")
+                try:
+                    saved = self.docs.write(
+                        doc, content, mode="replace" if mode == "replace" else "append"
+                    )
+                except Exception as exc:
+                    if self.governance is not None:
+                        self.governance.journal.append(
+                            "projection_failed", {"doc": doc, "claim_id": ledger_claim.id,
+                                                  "error": type(exc).__name__})
+                    return ToolResult.fail(f"profile write failed: {exc}")
+                if self.governance is not None:
+                    self.governance.link_projection(ledger_claim.id, f"profile:{saved.name}")
                 return ToolResult(
                     output=f"Updated {saved.name.upper()}.md ({len(saved.content)} chars)."
                 )

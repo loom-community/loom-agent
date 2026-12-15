@@ -124,6 +124,7 @@ class BaseTool(ABC, BaseModel):
     reads_private_data: bool = False
     egress: bool = False
     accepts_secrets: bool = False
+    governance_cost_per_call: float = 0.0
 
     async def __call__(self, **kwargs: Any) -> ToolResult:
         return await self.execute(**kwargs)
@@ -148,7 +149,7 @@ class BaseTool(ABC, BaseModel):
             reads_private_data=self.reads_private_data,
             egress=self.egress,
             summary=f"{self.name}({short_json(args)})",
-            governance_cost=float(args.get("cost", 0) or 0),
+            governance_cost=self.governance_cost_per_call,
         )
 
     async def cleanup(self) -> None:  # pragma: no cover - default no-op

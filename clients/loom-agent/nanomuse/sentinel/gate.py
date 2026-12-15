@@ -572,9 +572,11 @@ class Sentinel:
                           or memory_write else Effect.read)
                 self.governance.authorize(
                     tool.name, args, effect,
-                    cost=assessment.governance_cost or float(args.get("_governance_cost", 0) or 0),
+                    cost=assessment.governance_cost,
                     approved=approved is True, grant_scope=scope if settled_by == "grant" else None,
                     auto=settled_by in {"auto", "unattended_local"},
+                    target=assessment.target or assessment.egress_target,
+                    conversation_id=conversation,
                 )
             except (PermissionError, BudgetExceeded) as exc:
                 decision = Decision.DENY

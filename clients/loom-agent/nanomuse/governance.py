@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,9 @@ class GovernanceBridge:
         self.approvals = app.approvals
         self.data_dir = Path(data_dir)
         self._approved_calls: set[tuple[str, str]] = set()
-        self._standing_hashes: dict[tuple[str, str], str] = {}
+        self._standing_hashes: dict[tuple[str, str, str, str], str] = {}
+        self._standing_path = self.data_dir / "governance-standing.json"
+        self._load_standing()
 
     @classmethod
     def for_data_dir(cls, data_dir: Path) -> GovernanceBridge:
@@ -37,6 +41,25 @@ class GovernanceBridge:
     def _hash(tool: str, args: dict[str, Any]) -> str:
         payload = json.dumps({"tool": tool, "args": args}, sort_keys=True, ensure_ascii=False, default=str)
         return hashlib.sha256(payload.encode()).hexdigest()
+
+    def _load_standing(self) -> None:
+        try:
+            raw = json.loads(self._standing_path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(raw, dict):
+            self._standing_hashes = {tuple(json.loads(k)): v for k, v in raw.items()}
+
+    def _save_standing(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        payload = {json.dumps(list(k), ensure_ascii=False): v for k, v in self._standing_hashes.items()}
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=self.data_dir,
+                                         prefix=".governance-standing.", suffix=".tmp", delete=False) as handle:
+            json.dump(payload, handle, ensure_ascii=False, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+            temporary = Path(handle.name)
+        temporary.replace(self._standing_path)
 
     def propose(self, tool: str, args: dict[str, Any], effect: Effect | str, cost: float = 0.0):
         plan = Plan(f"execute {tool}", (PlanStep(tool, Effect(effect).value, cost, {"tool": tool, "args": args}),),
@@ -57,7 +80,8 @@ class GovernanceBridge:
 
     def authorize(self, tool: str, args: dict[str, Any], effect: Effect | str, cost: float = 0.0,
                   approved: bool = False, grant_scope: str | None = None,
-                  auto: bool = False) -> bool:
+                  auto: bool = False, target: str | None = None,
+                  conversation_id: str | None = None) -> bool:
         effect = Effect(effect)
         self.switch.require(effect)
         if effect in {Effect.read, Effect.propose}:
@@ -65,7 +89,7 @@ class GovernanceBridge:
         call_hash = self._hash(tool, args)
         standing = grant_scope in {"once", "conversation", "session", "24h", "always"} or auto
         if standing:
-            standing_key = (tool, grant_scope or "auto")
+            standing_key = (tool, grant_scope or "auto", target or "", conversation_id or "")
             prior = self._standing_hashes.get(standing_key)
             if prior is not None and prior != call_hash:
                 self.journal.append("governance_denied", {"tool": tool, "effect": effect.value,
@@ -73,6 +97,8 @@ class GovernanceBridge:
                                                             "reason": "standing grant parameter hash changed"})
                 raise PermissionError("standing grant is bound to the approved parameter hash")
             self._standing_hashes[standing_key] = call_hash
+            if grant_scope != "once":
+                self._save_standing()
         if approved and not standing and (tool, call_hash) not in self._approved_calls:
             self.approve_call(tool, args, effect)
         if not standing and (tool, call_hash) not in self._approved_calls:
@@ -87,17 +113,34 @@ class GovernanceBridge:
         if not standing:
             self._approved_calls.remove((tool, call_hash))
         elif grant_scope == "once":
-            self._standing_hashes.pop((tool, grant_scope), None)
+            self._standing_hashes.pop(
+                (tool, grant_scope, target or "", conversation_id or ""), None)
         return True
 
     def stop(self) -> None:
         self.switch.stop()
 
+    def _map_runtime_id(self, runtime_id: str) -> str | None:
+        for record in self.journal.records():
+            if (record.get("kind") in {"memory_projection", "memory_projection_link"}
+                    and record["payload"].get("runtime_id") == runtime_id):
+                return record["payload"]["claim_id"]
+        return None
+
     def memory_add(self, content: str, *, source: str = "runtime", runtime_id: str | None = None,
-                   supersedes: str | None = None):
+                   supersedes: str | None = None, trusted_explicit: bool = False):
         claim_source = source if source in {"explicit", "inferred", "external"} else "inferred"
+        if claim_source == "explicit" and not trusted_explicit:
+            claim_source = "inferred"
+        mapped_supersedes = None
+        if supersedes is not None:
+            mapped_supersedes = self._map_runtime_id(supersedes)
+            if mapped_supersedes is None and self.memory.show(supersedes) is not None:
+                mapped_supersedes = supersedes
+            if mapped_supersedes is None:
+                self.journal.append("supersedes_unmapped", {"runtime_id": supersedes})
         claim_id = self.memory.add("runtime", "memory", content, source=claim_source,
-                                   supersedes=supersedes)
+                                   supersedes=mapped_supersedes)
         claim = self.memory.show(claim_id)
         self.journal.append("memory_projection", {"claim_id": claim_id, "runtime_id": runtime_id or "",
                                                     "source": source,
