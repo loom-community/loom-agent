@@ -220,6 +220,7 @@ def collect(config: Any, connectors: dict[str, Any] | None = None, journal: Any 
     for name, method in (("feishu", "list_calendar"), ("dingtalk", "list_calendar"), ("imap", "search")):
         adapter = connectors.get(name)
         if adapter is None:
+            if journal: journal.append("source_skipped", {"source": name, "reason": "disabled"})
             continue
         try:
             if name == "imap":
@@ -227,6 +228,7 @@ def collect(config: Any, connectors: dict[str, Any] | None = None, journal: Any 
             else:
                 rows = getattr(adapter, method)(as_bot="digest")
             items.extend(Material(name, row.locator, row.timestamp, row.summary, True) for row in rows)
-        except (OSError, RuntimeError, ValueError, KeyError, imaplib.IMAP4.error) as exc:
+        except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError, imaplib.IMAP4.error) as exc:
             skipped.append(f"{name}: {type(exc).__name__}")
+            if journal: journal.append("source_failure", {"source": name, "error": type(exc).__name__})
     return items, skipped
