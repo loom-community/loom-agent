@@ -185,8 +185,7 @@ def collect(config: Any, connectors: dict[str, Any] | None = None, journal: Any 
             if journal: journal.append("source_failure", {"source": "local_files", "error": type(exc).__name__})
     else:
         skipped.append("local_files disabled")
-        try: journal.append("source_skipped", {"source": "local_files", "reason": "disabled"})
-        except NameError: pass
+        if journal: journal.append("source_skipped", {"source": "local_files", "reason": "disabled"})
     if config.sources.get("ics"):
         try: items.extend(read_ics(config.ics, root=config.data_dir, future_days=config.ics_future_days, max_bytes=config.max_file_bytes))
         except (OSError, ValueError, UnicodeError, AttributeError, TypeError) as exc:
@@ -194,17 +193,15 @@ def collect(config: Any, connectors: dict[str, Any] | None = None, journal: Any 
             if journal: journal.append("source_failure", {"source": "ics", "error": type(exc).__name__})
     else:
         skipped.append("ics disabled")
-        try: journal.append("source_skipped", {"source": "ics", "reason": "disabled"})
-        except NameError: pass
+        if journal: journal.append("source_skipped", {"source": "ics", "reason": "disabled"})
     if config.sources.get("web_search"):
         try: items.extend(search_web(config.web_search_query, max_results=config.web_search_max_results))
-        except (RuntimeError, AttributeError, TypeError) as exc:
+        except (OSError, RuntimeError, ValueError, AttributeError, TypeError, KeyError) as exc:
             skipped.append(f"web_search: {type(exc).__name__}")
             if journal: journal.append("source_failure", {"source": "web_search", "error": type(exc).__name__})
     else:
         skipped.append("web_search disabled")
-        try: journal.append("source_skipped", {"source": "web_search", "reason": "disabled"})
-        except NameError: pass
+        if journal: journal.append("source_skipped", {"source": "web_search", "reason": "disabled"})
     # Optional connector adapters are injected by the application; their manifest defaults
     # remain disabled and each adapter owns its journal provenance.
     if connectors is None:
