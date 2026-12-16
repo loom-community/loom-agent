@@ -40,6 +40,9 @@ To explicitly enable connectors for a digest run, set the corresponding environm
 `LOOM_FEISHU_CLI=/path/to/lark-cli`, `LOOM_DINGTALK_CLI=/path/to/dws`, or
 `LOOM_IMAP_HOST=imap.example` together with `LOOM_IMAP_USER` and
 `LOOM_IMAP_PASSWORD_REF` (the latter names an environment variable containing the password).
+IMAP `UNSEEN` is an IMAP search criterion, not a full-text `TEXT` search; mail summaries are
+explicit placeholders containing only the message id and timestamp is intentionally empty until
+read-only metadata fetch is implemented.
 Unset variables keep the connector disabled. IMAP search uses a 10-second connection timeout,
 empty queries return no results without connecting, and login/select/search status failures are
 journaled as a skipped source; logout is attempted in all cases.

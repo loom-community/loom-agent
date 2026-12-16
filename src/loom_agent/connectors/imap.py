@@ -70,12 +70,12 @@ class ImapConnector:
             status, _ = client.select(mailbox, readonly=True)
             if status != "OK":
                 raise RuntimeError("IMAP mailbox select failed")
-            status, rows = client.search(None, "TEXT", query)
+            status, rows = client.search(None, query)
             if status != "OK":
                 raise RuntimeError("IMAP search failed")
             ids = rows[0].split() if rows else []
             materials = [MailMaterial("imap", f"{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}",
-                                      f"mail match: {query}", "", f"imap:{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}")
+                                      f"message id only: {mid.decode() if isinstance(mid, bytes) else mid}", "", f"imap:{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}")
                          for mid in ids]
             self.journal.append("connector_read", {"connector": "imap", "mailbox_sha256": hashlib.sha256(mailbox.encode()).hexdigest(),
                                                     "query_sha256": hashlib.sha256(query.encode()).hexdigest(), "count": len(materials)})
