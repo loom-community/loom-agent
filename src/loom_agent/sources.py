@@ -7,6 +7,7 @@ closed with a ValueError that ``collect`` records as a source diagnostic.
 """
 from __future__ import annotations
 
+import imaplib
 import math
 import os
 import re
@@ -214,6 +215,6 @@ def collect(config: Any, connectors: dict[str, Any] | None = None) -> tuple[list
             else:
                 rows = getattr(adapter, method)(as_bot="digest")
             items.extend(Material(name, row.locator, row.timestamp, row.summary, True) for row in rows)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError, KeyError, imaplib.IMAP4.error) as exc:
             skipped.append(f"{name}: {type(exc).__name__}")
     return items, skipped

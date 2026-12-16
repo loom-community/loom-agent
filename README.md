@@ -36,6 +36,14 @@ Enabled connector materials are external, journaled with citations, and never pr
 memory automatically. Digest integration uses the same citation-bearing Material path; real
 tenant credentials, external sends, and production mailbox behavior remain unverified.
 
+To explicitly enable connectors for a digest run, set the corresponding environment variable:
+`LOOM_FEISHU_CLI=/path/to/lark-cli`, `LOOM_DINGTALK_CLI=/path/to/dws`, or
+`LOOM_IMAP_HOST=imap.example` together with `LOOM_IMAP_USER` and
+`LOOM_IMAP_PASSWORD_REF` (the latter names an environment variable containing the password).
+Unset variables keep the connector disabled. IMAP search uses a 10-second connection timeout,
+empty queries return no results without connecting, and login/select/search status failures are
+journaled as a skipped source; logout is attempted in all cases.
+
 ## P3 Feishu connector (read-only first)
 
 The first Feishu connector phase uses an injected `lark-cli` subprocess adapter. Its manifest

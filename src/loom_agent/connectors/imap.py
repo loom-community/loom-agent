@@ -53,20 +53,39 @@ class ImapConnector:
             raise RuntimeError("IMAP credentials must be environment references")
         return host, user, password_ref
 
-    def search(self, query: str, *, mailbox: str = "INBOX") -> list[MailMaterial]:
+    def search(self, query: str, *, mailbox: str = "INBOX", timeout: float = 10.0) -> list[MailMaterial]:
+        if not query.strip():
+            return []
         host, user, password_ref = self._credentials()
-        client = self.client_factory(host)
-        client.login(user, os.environ.get(password_ref, ""))
-        _status, _data = client.select(mailbox, readonly=True)
-        _status, rows = client.search(None, "TEXT", query)
-        ids = rows[0].split() if rows else []
-        materials = [MailMaterial("imap", f"{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}",
-                                  f"mail match: {query}", "", f"imap:{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}")
-                     for mid in ids]
-        self.journal.append("connector_read", {"connector": "imap", "mailbox_sha256": hashlib.sha256(mailbox.encode()).hexdigest(),
-                                                "query_sha256": hashlib.sha256(query.encode()).hexdigest(), "count": len(materials)})
-        client.logout()
-        return materials
+        client = None
+        try:
+            try:
+                client = self.client_factory(host, timeout=timeout)
+            except TypeError:
+                client = self.client_factory(host)
+            login_result = client.login(user, os.environ.get(password_ref, ""))
+            status = login_result[0] if isinstance(login_result, tuple) else "OK"
+            if status != "OK":
+                raise RuntimeError("IMAP login failed")
+            status, _ = client.select(mailbox, readonly=True)
+            if status != "OK":
+                raise RuntimeError("IMAP mailbox select failed")
+            status, rows = client.search(None, "TEXT", query)
+            if status != "OK":
+                raise RuntimeError("IMAP search failed")
+            ids = rows[0].split() if rows else []
+            materials = [MailMaterial("imap", f"{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}",
+                                      f"mail match: {query}", "", f"imap:{mailbox}:{mid.decode() if isinstance(mid, bytes) else mid}")
+                         for mid in ids]
+            self.journal.append("connector_read", {"connector": "imap", "mailbox_sha256": hashlib.sha256(mailbox.encode()).hexdigest(),
+                                                    "query_sha256": hashlib.sha256(query.encode()).hexdigest(), "count": len(materials)})
+            return materials
+        finally:
+            if client is not None:
+                try:
+                    client.logout()
+                except (OSError, imaplib.IMAP4.error):
+                    pass
 
     def draft_message(self, recipient: str, subject: str, body: str) -> MailDraft:
         digest = hashlib.sha256(f"{recipient}\0{subject}\0{body}".encode()).hexdigest()
