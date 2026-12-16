@@ -5,7 +5,7 @@ class FakeImap:
     def __init__(self, host): self.host = host
     def login(self, user, password): assert user == "alice" and password == "pw"
     def select(self, mailbox, readonly=True): assert readonly and mailbox == "INBOX"; return "OK", [b"1"]
-    def search(self, _charset, _kind, query): assert query == "budget"; return "OK", [b"1 2"]
+    def search(self, _charset, _kind, query): assert query in {"budget", "UNSEEN"}; return "OK", [b"1 2"]
     def logout(self): pass
 
 

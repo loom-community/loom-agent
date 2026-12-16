@@ -107,7 +107,7 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
         nonlocal stage, usage
         stage = node.id
         if node.id == "collect":
-            materials, skipped = collect(config, connectors)
+            materials, skipped = collect(config, connectors, journal)
             return {"writes": {"materials": materials, "skipped": skipped}}
         if node.id == "script_gate":
             generated = any(r["kind"] == "digest" and r["payload"].get("date") == today

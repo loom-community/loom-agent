@@ -176,20 +176,35 @@ def search_web(query: str, *, max_results: int = 5) -> list[Material]:
     return [Material("web_search", str(row.get("href") or row.get("url") or "unknown"), datetime.now(UTC).isoformat(), str(row.get("body") or row.get("title") or ""), True) for row in rows]
 
 
-def collect(config: Any, connectors: dict[str, Any] | None = None) -> tuple[list[Material], list[str]]:
+def collect(config: Any, connectors: dict[str, Any] | None = None, journal: Any | None = None) -> tuple[list[Material], list[str]]:
     items, skipped = [], []
     if config.sources.get("local_files"):
         try: items.extend(read_local_files(config.local_files, root=config.data_dir, max_bytes=config.max_file_bytes))
-        except (OSError, ValueError, UnicodeError) as exc: skipped.append(f"local_files: {exc}")
-    else: skipped.append("local_files disabled")
+        except (OSError, ValueError, UnicodeError, AttributeError, TypeError) as exc:
+            skipped.append(f"local_files: {type(exc).__name__}")
+            if journal: journal.append("source_failure", {"source": "local_files", "error": type(exc).__name__})
+    else:
+        skipped.append("local_files disabled")
+        try: journal.append("source_skipped", {"source": "local_files", "reason": "disabled"})
+        except NameError: pass
     if config.sources.get("ics"):
         try: items.extend(read_ics(config.ics, root=config.data_dir, future_days=config.ics_future_days, max_bytes=config.max_file_bytes))
-        except (OSError, ValueError, UnicodeError) as exc: skipped.append(f"ics: {exc}")
-    else: skipped.append("ics disabled")
+        except (OSError, ValueError, UnicodeError, AttributeError, TypeError) as exc:
+            skipped.append(f"ics: rrule/source failure {type(exc).__name__}")
+            if journal: journal.append("source_failure", {"source": "ics", "error": type(exc).__name__})
+    else:
+        skipped.append("ics disabled")
+        try: journal.append("source_skipped", {"source": "ics", "reason": "disabled"})
+        except NameError: pass
     if config.sources.get("web_search"):
         try: items.extend(search_web(config.web_search_query, max_results=config.web_search_max_results))
-        except RuntimeError as exc: skipped.append(str(exc))
-    else: skipped.append("web_search disabled")
+        except (RuntimeError, AttributeError, TypeError) as exc:
+            skipped.append(f"web_search: {type(exc).__name__}")
+            if journal: journal.append("source_failure", {"source": "web_search", "error": type(exc).__name__})
+    else:
+        skipped.append("web_search disabled")
+        try: journal.append("source_skipped", {"source": "web_search", "reason": "disabled"})
+        except NameError: pass
     # Optional connector adapters are injected by the application; their manifest defaults
     # remain disabled and each adapter owns its journal provenance.
     if connectors is None:
@@ -211,7 +226,7 @@ def collect(config: Any, connectors: dict[str, Any] | None = None) -> tuple[list
             continue
         try:
             if name == "imap":
-                rows = getattr(adapter, method)("")
+                rows = getattr(adapter, method)("UNSEEN")
             else:
                 rows = getattr(adapter, method)(as_bot="digest")
             items.extend(Material(name, row.locator, row.timestamp, row.summary, True) for row in rows)
