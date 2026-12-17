@@ -1,6 +1,8 @@
 import { LayoutGrid, Lightbulb, Loader2, MessageCircle, Newspaper, SquareCheckBig, WifiOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, setToken } from "./api";
+import { ApprovalInbox } from "./components/ApprovalInbox";
+import type { MobileApprovalPayload } from "./approvals";
 import { BrandMark } from "./components/BrandMark";
 import { DesktopRemoteHint } from "./components/DesktopRemoteHint";
 import { ChatsDrawer } from "./components/ChatsDrawer";
@@ -150,7 +152,7 @@ export default function App() {
         <main className={cx("tabbar-room mx-auto min-h-0 w-full flex-1 wide:max-w-[900px]", !state.lite && "wide:pb-0")}>
           <Suspense fallback={<Loading />}>
             {state.tab === "chat" && <ChatScreen key={composerDrafts.scope} drafts={composerDrafts.texts} />}
-            {state.tab === "feed" && <FeedScreen />}
+            {state.tab === "feed" && <><ApprovalInbox cards={state.pendingApprovals as unknown as MobileApprovalPayload[]} onAction={(action) => void api.decide(action.approval_id, action.action === "approve", "once", action.plan_hash)} /><FeedScreen /></>}
             {state.tab === "ideas" && <IdeasScreen />}
             {state.tab === "goals" && <GoalsScreen />}
             {state.tab === "library" && <LibraryScreen />}

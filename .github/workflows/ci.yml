@@ -12,3 +12,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pytest
       - run: uv run python examples/quickstart.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts && npm test -- --run src/approvals.test.ts && npm run build
+        working-directory: clients/loom-agent/web
