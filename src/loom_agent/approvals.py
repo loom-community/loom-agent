@@ -145,6 +145,15 @@ class ApprovalStore:
         locked = getattr(self.journal, "locked", None)
         return locked() if callable(locked) else nullcontext()
 
+    def _reject_expired(self, approval: Approval, entry: str) -> None:
+        if approval.status == "expired" or (approval.expires_at and
+                datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at)):
+            self.journal.append("approval_expired_denied", {"approval_id": approval.approval_id,
+                                                             "entry": entry})
+            if approval.status != "expired":
+                self._set(approval, "expired")
+            raise PermissionError("approval expired")
+
     def create(self, plan: Plan) -> Approval:
         if not isinstance(plan, Plan):
             raise TypeError("create expects Plan")
@@ -178,8 +187,7 @@ class ApprovalStore:
         with self._lock():
             self._load()
             approval = self._require(approval_id)
-            if approval.status == "expired" or (approval.expires_at and datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at)):
-                raise PermissionError("approval expired")
+            self._reject_expired(approval, "approve")
             if approval.status != "pending":
                 raise PermissionError("approval is not pending; create a new approval")
             if approval.plan_hash != plan_hash:
@@ -206,6 +214,7 @@ class ApprovalStore:
             self._load()
             candidates = [self._require(approval_id)] if approval_id else list(self._approvals.values())
             for approval in candidates:
+                self._reject_expired(approval, "require_approved")
                 if approval.plan_hash == plan.hash and approval.status == "approved":
                     return approval
             candidate = self._approvals.get(approval_id) if approval_id else next(
@@ -221,6 +230,7 @@ class ApprovalStore:
         with self._lock():
             self._load()
             approval = self._require(approval_id)
+            self._reject_expired(approval, "transition")
             if approval.status in _TERMINAL_STATUSES:
                 raise PermissionError("terminal approval cannot be replayed")
             if status == "executing" and approval.status != "approved":
@@ -237,7 +247,8 @@ class ApprovalStore:
         return approval
 
     def _set(self, approval: Approval, status: str, *, kind: str = "approval_transition") -> None:
-        updated = Approval(approval.approval_id, approval.plan_hash, approval.plan, status)
+        updated = Approval(approval.approval_id, approval.plan_hash, approval.plan, status,
+                           approval.expires_at)
         with self._lock():
             self.journal.append(kind, {"approval_id": approval.approval_id,
                                        "plan_hash": approval.plan_hash, "status": status})

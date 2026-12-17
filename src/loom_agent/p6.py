@@ -37,8 +37,15 @@ class ProactiveMeter:
         self.journal.append("proactive_feedback", {"useful": useful, "intrusive": intrusive, "reason": reason})
 
     def reserve_reach(self, *, approval_id: str, cost: float = 0.0) -> bool:
-        if self.approvals is None or (self.approvals.show(approval_id) is None or
-                                      self.approvals.show(approval_id).status != "approved"):
+        approval = self.approvals.show(approval_id) if self.approvals is not None else None
+        if approval is not None:
+            try:
+                approval = self.approvals.require_approved(approval.plan, approval_id)
+            except PermissionError:
+                self.journal.append("proactive_suppressed", {"approval_id": approval_id,
+                                                              "reason": "approval_expired_or_invalid"})
+                raise
+        if approval is None or approval.status != "approved":
             raise PermissionError("approved plan required for proactive reach")
         try:
             self.kill_switch.require("external")
