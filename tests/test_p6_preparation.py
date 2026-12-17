@@ -15,8 +15,9 @@ def test_unapproved_write_never_runs_and_reach_budget_suppresses(tmp_path):
     approval = app.propose("notify", 0)
     meter = ProactiveMeter(app.journal, app.budget, app.switch)
     app.budget.reserve(reach=3)
-    assert meter.reserve_reach(approval_id=approval.approval_id) is False
-    assert any(r["kind"] == "proactive_suppressed" for r in app.journal.records())
+    with __import__("pytest").raises(PermissionError, match="approved"):
+        meter.reserve_reach(approval_id=approval.approval_id)
+    assert not any(r["kind"] == "proactive_reach" for r in app.journal.records())
 
 
 def test_feedback_is_journaled(tmp_path):

@@ -8,13 +8,14 @@ import uuid
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .budget_ext import BudgetExceeded
 from .journal import Journal, canonical
 
 _SECRET = re.compile(r"(?i)(api[_-]?key|access[_-]?token|password|secret|authorization)")
-_ALLOWED_STATUSES = {"pending", "approved", "rejected", "executing", "completed", "failed", "paused"}
+_ALLOWED_STATUSES = {"pending", "approved", "rejected", "executing", "completed", "failed", "paused", "expired"}
 _EXECUTION_STATUSES = {"executing", "completed", "failed", "paused"}
 _TERMINAL_STATUSES = {"rejected", "completed", "failed"}
 _EFFECTS = {"read", "propose", "write", "external", "irreversible"}
@@ -111,6 +112,7 @@ class Approval:
     plan_hash: str
     plan: Plan
     status: str = "pending"
+    expires_at: str = ""
 
 
 class ApprovalStore:
@@ -126,7 +128,9 @@ class ApprovalStore:
             if record.get("kind") == "approval_created":
                 try:
                     approval = Approval(payload["approval_id"], payload["plan_hash"],
-                                       Plan.from_dict(payload["plan"]), "pending")
+                                        Plan.from_dict(payload["plan"]), "pending", payload.get("expires_at", ""))
+                    if approval.expires_at and datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at):
+                        approval = Approval(approval.approval_id, approval.plan_hash, approval.plan, "expired", approval.expires_at)
                     self._approvals[approval.approval_id] = approval
                 except (KeyError, ValueError, TypeError):
                     continue
@@ -135,7 +139,7 @@ class ApprovalStore:
                 if ident in self._approvals and payload.get("status") in _ALLOWED_STATUSES:
                     old = self._approvals[ident]
                     self._approvals[ident] = Approval(old.approval_id, old.plan_hash, old.plan,
-                                                      payload["status"])
+                                                       payload["status"], old.expires_at)
 
     def _lock(self):
         locked = getattr(self.journal, "locked", None)
@@ -153,9 +157,10 @@ class ApprovalStore:
                 self.journal.append("approval_budget_exceeded", {"plan_hash": plan.hash})
                 raise
             captured = Plan.from_dict(plan.as_dict())
-            approval = Approval(str(uuid.uuid4()), captured.hash, captured)
+            expiry = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+            approval = Approval(str(uuid.uuid4()), captured.hash, captured, "pending", expiry)
             self.journal.append("approval_created", {"approval_id": approval.approval_id,
-                              "plan_hash": approval.plan_hash, "plan": plan.as_dict()})
+                              "plan_hash": approval.plan_hash, "plan": plan.as_dict(), "expires_at": expiry})
             self._approvals[approval.approval_id] = approval
         return approval
 
@@ -173,12 +178,19 @@ class ApprovalStore:
         with self._lock():
             self._load()
             approval = self._require(approval_id)
+            if approval.status == "expired" or (approval.expires_at and datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at)):
+                raise PermissionError("approval expired")
             if approval.status != "pending":
                 raise PermissionError("approval is not pending; create a new approval")
             if approval.plan_hash != plan_hash:
                 raise PermissionError("plan hash mismatch")
             self._set(approval, "approved", kind="approval_decision")
             return True
+
+    def expire(self, approval_id: str) -> None:
+        with self._lock():
+            approval = self._require(approval_id)
+            self._set(approval, "expired")
 
     def reject(self, approval_id: str) -> bool:
         with self._lock():

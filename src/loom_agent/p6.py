@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Any
 
@@ -31,13 +30,16 @@ class ApprovalCard:
 
 
 class ProactiveMeter:
-    def __init__(self, journal: Journal, budget: DualBudget, kill_switch: KillSwitch):
-        self.journal, self.budget, self.kill_switch = journal, budget, kill_switch
+    def __init__(self, journal: Journal, budget: DualBudget, kill_switch: KillSwitch, approvals=None):
+        self.journal, self.budget, self.kill_switch, self.approvals = journal, budget, kill_switch, approvals
 
     def record_feedback(self, *, useful: bool, intrusive: bool, reason: str = "") -> None:
         self.journal.append("proactive_feedback", {"useful": useful, "intrusive": intrusive, "reason": reason})
 
     def reserve_reach(self, *, approval_id: str, cost: float = 0.0) -> bool:
+        if self.approvals is None or (self.approvals.show(approval_id) is None or
+                                      self.approvals.show(approval_id).status != "approved"):
+            raise PermissionError("approved plan required for proactive reach")
         try:
             self.kill_switch.require("external")
             self.budget.reserve(reach=1, money=cost)
@@ -49,7 +51,7 @@ class ProactiveMeter:
 
 
 def card_from_approval(approval: Any, budget: DualBudget, kill_switch: KillSwitch) -> ApprovalCard:
-    expiry = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+    expiry = getattr(approval, "expires_at", "")
     step = approval.plan.steps[0]
     return ApprovalCard(approval.approval_id, approval.plan_hash, approval.plan.goal,
                         step.effect, approval.status, expiry, budget.snapshot(), kill_switch.is_stopped())
