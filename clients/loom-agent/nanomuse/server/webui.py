@@ -580,9 +580,9 @@ class WebUI:
                  "plan_hash": plan_hash,
                  "expires_at": expires_at,
                  "effect_tier": request.risk.value,
-                 "money_remaining": None,
-                 "reach_remaining": None,
-                 "kill_switch": False,
+                 "money_remaining": state.get("money_remaining", 0),
+                 "reach_remaining": state.get("reach_remaining", 0),
+                 "kill_switch": bool(state.get("kill_switch", False)),
                 "status": "pending",
             }
         )
