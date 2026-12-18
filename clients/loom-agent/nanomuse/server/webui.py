@@ -635,6 +635,24 @@ class WebUI:
         fut.set_result(decision)
         return True
 
+    def re_review_approval(self, approval_id: str, new_plan_hash: str) -> dict[str, Any] | None:
+        for thread_id, timeline in self._all_timelines():
+            old = timeline.get(approval_id)
+            if old is None or old.get("status") != "pending":
+                continue
+            old = dict(old)
+            old["status"] = "paused"
+            self.patch(thread_id, approval_id, status="paused", decided_ts=now_iso())
+            new_id_fn = globals()["new_id"]("ap")
+            loop = asyncio.get_running_loop()
+            self.pending_approvals[new_id_fn] = loop.create_future()
+            fresh = dict(old)
+            fresh.update({"id": new_id_fn, "status": "pending", "plan_hash": new_plan_hash,
+                          "args": {**old.get("args", {}), "plan_hash": new_plan_hash}})
+            timeline.add(fresh)
+            return fresh
+        return None
+
     async def ask_user(self, question: str) -> str:
         thread = self.thread()
         loop = asyncio.get_running_loop()

@@ -753,11 +753,10 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         if pending is None or not body.plan_hash or body.plan_hash == old_hash:
             raise HTTPException(409, "new plan_hash required")
         new_hash = hashlib.sha256(f"{old_hash}:{body.plan_hash}".encode()).hexdigest()
-        pending["status"] = "paused"
-        new_id = f"{approval_id}-review"
-        fresh = dict(pending)
-        fresh.update({"id": new_id, "approval_id": new_id, "status": "pending", "plan_hash": new_hash})
-        svc.ui.get_timeline(pending.get("thread", "main")).add(fresh)
+        fresh = svc.ui.re_review_approval(approval_id, new_hash)
+        if fresh is None:
+            raise HTTPException(409, "approval is not pending")
+        new_id = fresh["id"]
         svc.audit.record("approval_re_review", old_approval_id=approval_id, new_approval_id=new_id,
                          old_plan_hash=old_hash, new_plan_hash=new_hash)
         return {"ok": True, "status": "pending", "approval_id": new_id, "plan_hash": new_hash}
