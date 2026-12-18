@@ -1,3 +1,4 @@
+import type { MobileApprovalPayload } from "./approvals";
 import type {
   ActivityData,
   AttachmentInfo,
@@ -274,8 +275,9 @@ export const api = {
       headers: { "Content-Type": file.type || "application/octet-stream" },
       body: file,
     }),
-  decide: (id: string, approved: boolean, scope = "once", reason = "") =>
-    request<{ ok: boolean }>(`/api/approvals/${id}`, json({ approved, scope, reason })),
+  decide: (id: string, approved: boolean, scope = "once", reason = "", plan_hash = "") =>
+    request<{ ok: boolean }>(`/api/approvals/${id}`, json({ approved, scope, reason, plan_hash })),
+  approval: (id: string) => request<MobileApprovalPayload>(`/api/approvals/${encodeURIComponent(id)}`),
   resetApprovals: () => request<{ ok: boolean }>("/api/approvals", { method: "DELETE" }),
   revokeGrant: (key: string) =>
     request<{ ok: boolean }>(`/api/approvals/grants/${encodeURIComponent(key)}`, { method: "DELETE" }),

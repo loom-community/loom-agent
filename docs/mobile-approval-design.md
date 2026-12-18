@@ -26,6 +26,15 @@ Actions are `approve(approval_id, plan_hash)`, `reject(approval_id, plan_hash)`,
 `re-review(approval_id, new_plan_hash)`. The server rechecks the hash, status, and `expires_at` for
 every action; an expired card cannot be approved. This reuses the kernel's existing approval gates.
 
+Current implementation boundary: the Web client maps the existing runtime `ApprovalEvent` shape
+fail-closed and calls the existing approval endpoint with an independent `plan_hash` field. The
+runtime endpoint remains authoritative for status, expiry, and hash checks. A dedicated re-review
+HTTP route and id-scoped card fetch are not yet exposed by the imported server; the client does
+not pretend they exist and renders cards only from authenticated event data already delivered to
+the account. The next server integration must add `GET /api/approvals/{id}` (account-scoped) and
+`POST /api/approvals/{id}/re-review` before those actions are enabled. Until then, re-review is a
+documented unavailable action, not a silent fallback.
+
 ## UI boundary
 
 The responsive Web client is the first mobile surface; Android native code is unchanged. Cards are
