@@ -653,13 +653,21 @@ class WebUI:
                         old_future.set_result(done.result())
                 new_future.add_done_callback(bridge_result)
             self.pending_approvals[new_id_fn] = new_future
-            refreshed = (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()
+            # Re-review shares the original wait deadline. It cannot extend a request's
+            # approval window merely by changing parameters.
+            refreshed = old.get("expires_at") or (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()
             fresh = dict(old)
             fresh.update({"id": new_id_fn, "status": "pending", "plan_hash": new_plan_hash,
                           "expires_at": refreshed,
                           "args": {**old.get("args", {}), "plan_hash": new_plan_hash,
                                    "expires_at": refreshed}})
             timeline.add(fresh)
+            try:
+                deadline = datetime.fromisoformat(refreshed).timestamp()
+                loop.call_later(max(0.0, deadline - datetime.now(UTC).timestamp()),
+                                self.resolve_approval, new_id_fn, False, "once", "no answer (timed out)")
+            except ValueError:
+                pass
             return fresh
         return None
 

@@ -18,7 +18,7 @@ async def test_rereview_bridges_new_card_to_original_wait_and_refreshes_expiry(t
     old = next(event for event in timeline.events if event.get("type") == "approval")
     fresh = ui.re_review_approval(old["id"], "new-hash")
     assert fresh and fresh["status"] == "pending" and fresh["plan_hash"] == "new-hash"
-    assert fresh["expires_at"] != old["expires_at"]
+    assert fresh["expires_at"] == old["expires_at"]
     assert old["id"] not in ui.pending_approvals
     assert ui.resolve_approval(fresh["id"], True)
     assert (await waiting).approved is True
