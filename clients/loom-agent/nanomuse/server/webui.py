@@ -645,10 +645,20 @@ class WebUI:
             self.patch(thread_id, approval_id, status="paused", decided_ts=now_iso())
             new_id_fn = globals()["new_id"]("ap")
             loop = asyncio.get_running_loop()
-            self.pending_approvals[new_id_fn] = loop.create_future()
+            old_future = self.pending_approvals.pop(approval_id, None)
+            new_future = loop.create_future()
+            if old_future is not None:
+                def bridge_result(done: asyncio.Future[ApprovalDecision]) -> None:
+                    if old_future is not None and not old_future.done() and not done.cancelled():
+                        old_future.set_result(done.result())
+                new_future.add_done_callback(bridge_result)
+            self.pending_approvals[new_id_fn] = new_future
+            refreshed = (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()
             fresh = dict(old)
             fresh.update({"id": new_id_fn, "status": "pending", "plan_hash": new_plan_hash,
-                          "args": {**old.get("args", {}), "plan_hash": new_plan_hash}})
+                          "expires_at": refreshed,
+                          "args": {**old.get("args", {}), "plan_hash": new_plan_hash,
+                                   "expires_at": refreshed}})
             timeline.add(fresh)
             return fresh
         return None
