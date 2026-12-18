@@ -23,3 +23,14 @@ async def test_ask_approval_emits_real_fields_and_resolves(tmp_path):
     assert event["args"]["reach_remaining"] == 2
     assert ui.resolve_approval(event["id"], True)
     assert (await task).approved is True
+
+
+@pytest.mark.asyncio
+async def test_ask_approval_timeout_denies_and_cleans_pending(tmp_path):
+    timeline = Timeline("main", tmp_path / "timeline.json")
+    ui = WebUI(EventBus(), lambda _thread: timeline, approval_timeout=0.01)
+    decision = await ui.ask_approval(ApprovalRequest(tool="sender", args={}, summary="Send", risk=RiskLevel.MODERATE))
+    assert decision.approved is False
+    assert ui.pending_approvals == {}
+    event = next(event for event in timeline.events if event.get("type") == "approval")
+    assert event["status"] == "expired"
