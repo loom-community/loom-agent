@@ -445,8 +445,8 @@ class MuseService:
         self.phone.on_change = self.publish_phone
         self.app = NanoMuseApp(settings, ui=self.ui, llm=llm, session_id="app", phone=self.phone)
         self.ui.approval_state = lambda: {
-            "money_remaining": max(0, self.app.budget.limits["money"] - self.app.budget.snapshot().get("money", 0)),
-            "reach_remaining": max(0, self.app.budget.limits["reach"] - self.app.budget.snapshot().get("reach", 0)),
+            "money_remaining": max(0, self.app.governance.budget.limits["money"] - self.app.governance.budget.snapshot().get("money", 0)),
+            "reach_remaining": max(0, self.app.governance.budget.limits["reach"] - self.app.governance.budget.snapshot().get("reach", 0)),
             "kill_switch": self.app.governance.switch.is_stopped(),
         }
         self._shadow_host_id = f"service:{os.getpid()}:{new_id()}"
