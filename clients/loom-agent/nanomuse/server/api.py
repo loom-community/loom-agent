@@ -70,6 +70,7 @@ import mimetypes
 import os
 import secrets
 import uuid
+import hashlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -737,29 +738,40 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
                         if event.get("type") == "approval" and event.get("id") == approval_id), None)
         if pending is None:
             raise HTTPException(404, "approval not found")
-        return {"id": approval_id, "type": "approval", "summary": pending.get("summary", ""),
-                "status": pending.get("status", ""), "args": {"plan_hash": pending.get("args", {}).get("plan_hash", ""),
-                "expires_at": pending.get("args", {}).get("expires_at", "")}}
+        return {"type": "approval", "approval_id": approval_id,
+                "plan_hash": pending.get("plan_hash", pending.get("args", {}).get("plan_hash", "")),
+                "summary": pending.get("summary", ""), "effect": pending.get("effect_tier", pending.get("risk", "")),
+                "status": pending.get("status", ""), "expires_at": pending.get("expires_at", ""),
+                "budget": {"money_remaining": pending.get("money_remaining"), "reach_remaining": pending.get("reach_remaining")},
+                "kill_switch": bool(pending.get("kill_switch", False))}
 
     @app.post("/api/approvals/{approval_id}/re-review", dependencies=dep)
     async def re_review_approval(approval_id: str, body: ApprovalBody) -> dict[str, Any]:
         pending = next((event for _thread, timeline in svc.ui._all_timelines() for event in timeline.events
                         if event.get("type") == "approval" and event.get("id") == approval_id), None)
-        if pending is None or not body.plan_hash or body.plan_hash == pending.get("args", {}).get("plan_hash"):
+        old_hash = str((pending or {}).get("plan_hash") or (pending or {}).get("args", {}).get("plan_hash", ""))
+        if pending is None or not body.plan_hash or body.plan_hash == old_hash:
             raise HTTPException(409, "new plan_hash required")
-        svc.audit.record("approval_re_review", old_approval_id=approval_id, new_plan_hash=body.plan_hash)
-        return {"ok": True, "status": "pending", "plan_hash": body.plan_hash}
+        new_hash = hashlib.sha256(f"{old_hash}:{body.plan_hash}".encode()).hexdigest()
+        pending["status"] = "paused"
+        new_id = f"{approval_id}-review"
+        fresh = dict(pending)
+        fresh.update({"id": new_id, "approval_id": new_id, "status": "pending", "plan_hash": new_hash})
+        svc.ui.get_timeline(pending.get("thread", "main")).add(fresh)
+        svc.audit.record("approval_re_review", old_approval_id=approval_id, new_approval_id=new_id,
+                         old_plan_hash=old_hash, new_plan_hash=new_hash)
+        return {"ok": True, "status": "pending", "approval_id": new_id, "plan_hash": new_hash}
 
     @app.post("/api/approvals/{approval_id}", dependencies=dep)
     async def decide_approval(approval_id: str, body: ApprovalBody) -> dict[str, Any]:
         pending = next((event for _thread, timeline in svc.ui._all_timelines() for event in timeline.events
                         if event.get("type") == "approval" and event.get("id") == approval_id), None)
-        expected_hash = str((pending or {}).get("args", {}).get("plan_hash", ""))
-        if expected_hash and body.plan_hash != expected_hash:
+        expected_hash = str((pending or {}).get("plan_hash") or (pending or {}).get("args", {}).get("plan_hash", ""))
+        if not expected_hash or not body.plan_hash:
+            raise HTTPException(409, "plan_hash required")
+        if body.plan_hash != expected_hash:
             svc.audit.record("approval_hash_mismatch_denied", approval_id=approval_id)
             raise HTTPException(409, "plan_hash mismatch")
-        if pending and not body.plan_hash:
-            raise HTTPException(409, "plan_hash required")
         if approval_id in svc.hub.remote_approvals:
             # a card raised by another device's run, shown in its side chat here
             if not await svc.hub.decide_remote(approval_id, body.approved, reason=body.reason):

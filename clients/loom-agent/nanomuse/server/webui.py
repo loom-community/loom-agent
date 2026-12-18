@@ -9,6 +9,9 @@ bubbles, tool chips and approval cards in the right place.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
 import contextvars
 import os
 from collections import OrderedDict
@@ -544,6 +547,8 @@ class WebUI:
             return ApprovalDecision(approved=False, reason=UNATTENDED_APPROVAL)
         thread = self.thread()
         approval_id = new_id("ap")
+        plan_hash = hashlib.sha256(json.dumps(request.args, sort_keys=True, default=str).encode()).hexdigest()
+        expires_at = (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[ApprovalDecision] = loop.create_future()
         # registered before the card goes out, so whoever reacts to the event (push badge)
@@ -564,7 +569,13 @@ class WebUI:
                 "grant_key": request.grant_key,
                 "grant_target": wire_grant_target(request.tool, request.target, request.args),
                 "grant_options": list(request.grant_options),
-                "args": _preview_args(request.args),
+                 "args": _preview_args(request.args),
+                 "plan_hash": plan_hash,
+                 "expires_at": expires_at,
+                 "effect_tier": request.risk.value,
+                 "money_remaining": None,
+                 "reach_remaining": None,
+                 "kill_switch": False,
                 "status": "pending",
             }
         )
