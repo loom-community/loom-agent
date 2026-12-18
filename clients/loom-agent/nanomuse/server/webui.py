@@ -86,11 +86,13 @@ class WebUI:
         workspace: Path | None = None,
         exclude: tuple[Path, ...] = (),
         unattended: bool = False,
+        approval_state: Callable[[], dict[str, Any]] | None = None,
     ):
         self.bus = bus
         self.get_timeline = get_timeline
         self.approval_timeout = approval_timeout
         self.unattended = unattended
+        self.approval_state = approval_state or (lambda: {})
         self.show_thinking = show_thinking
         self.workspace = workspace
         # directories inside the workspace that are nanoMuse's own (the data dir, when
@@ -549,6 +551,7 @@ class WebUI:
         approval_id = new_id("ap")
         plan_hash = hashlib.sha256(json.dumps(request.args, sort_keys=True, default=str).encode()).hexdigest()
         expires_at = (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()
+        state = self.approval_state()
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[ApprovalDecision] = loop.create_future()
         # registered before the card goes out, so whoever reacts to the event (push badge)
@@ -569,7 +572,11 @@ class WebUI:
                 "grant_key": request.grant_key,
                 "grant_target": wire_grant_target(request.tool, request.target, request.args),
                 "grant_options": list(request.grant_options),
-                 "args": _preview_args(request.args),
+                 "args": {**_preview_args(request.args), "plan_hash": plan_hash,
+                          "expires_at": expires_at, "effect_tier": request.risk.value,
+                          "money_remaining": state.get("money_remaining"),
+                          "reach_remaining": state.get("reach_remaining"),
+                          "kill_switch": bool(state.get("kill_switch", False))},
                  "plan_hash": plan_hash,
                  "expires_at": expires_at,
                  "effect_tier": request.risk.value,
