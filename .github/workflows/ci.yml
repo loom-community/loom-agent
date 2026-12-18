@@ -9,6 +9,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --group dev
+      - run: uv pip install --python .venv/bin/python -e "clients/loom-agent[dev]"
       - run: uv run ruff check .
       - run: uv run pytest
       - run: uv run python examples/quickstart.py
