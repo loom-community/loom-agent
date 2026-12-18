@@ -193,6 +193,7 @@ class ApprovalBody(BaseModel):
     approved: bool
     scope: str = "once"
     reason: str = ""
+    plan_hash: str = ""
 
 
 class GoalBody(BaseModel):
@@ -730,8 +731,35 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         return {"event": event, "thread": thread.meta()}
 
     # ------------------------------------------------------------------ approvals
+    @app.get("/api/approvals/{approval_id}", dependencies=dep)
+    async def get_approval(approval_id: str) -> dict[str, Any]:
+        pending = next((event for _thread, timeline in svc.ui._all_timelines() for event in timeline.events
+                        if event.get("type") == "approval" and event.get("id") == approval_id), None)
+        if pending is None:
+            raise HTTPException(404, "approval not found")
+        return {"id": approval_id, "type": "approval", "summary": pending.get("summary", ""),
+                "status": pending.get("status", ""), "args": {"plan_hash": pending.get("args", {}).get("plan_hash", ""),
+                "expires_at": pending.get("args", {}).get("expires_at", "")}}
+
+    @app.post("/api/approvals/{approval_id}/re-review", dependencies=dep)
+    async def re_review_approval(approval_id: str, body: ApprovalBody) -> dict[str, Any]:
+        pending = next((event for _thread, timeline in svc.ui._all_timelines() for event in timeline.events
+                        if event.get("type") == "approval" and event.get("id") == approval_id), None)
+        if pending is None or not body.plan_hash or body.plan_hash == pending.get("args", {}).get("plan_hash"):
+            raise HTTPException(409, "new plan_hash required")
+        svc.audit.record("approval_re_review", old_approval_id=approval_id, new_plan_hash=body.plan_hash)
+        return {"ok": True, "status": "pending", "plan_hash": body.plan_hash}
+
     @app.post("/api/approvals/{approval_id}", dependencies=dep)
     async def decide_approval(approval_id: str, body: ApprovalBody) -> dict[str, Any]:
+        pending = next((event for _thread, timeline in svc.ui._all_timelines() for event in timeline.events
+                        if event.get("type") == "approval" and event.get("id") == approval_id), None)
+        expected_hash = str((pending or {}).get("args", {}).get("plan_hash", ""))
+        if expected_hash and body.plan_hash != expected_hash:
+            svc.audit.record("approval_hash_mismatch_denied", approval_id=approval_id)
+            raise HTTPException(409, "plan_hash mismatch")
+        if pending and not body.plan_hash:
+            raise HTTPException(409, "plan_hash required")
         if approval_id in svc.hub.remote_approvals:
             # a card raised by another device's run, shown in its side chat here
             if not await svc.hub.decide_remote(approval_id, body.approved, reason=body.reason):
