@@ -4,10 +4,14 @@ The local nanoMuse service was started on `0.0.0.0:<port>` and reported ready. T
 address and port are intentionally omitted from committed evidence; the operator supplies them
 at runtime.
 
-A Playwright 390x844 screenshot was captured from the actual local service root. The
-uncommitted capture is retained in the browser tool's private evidence directory, not in this
-repository, because the tool does not expose binary writes to the project tree.
+The following PNGs are 390px Playwright captures from the real local service URL. They are
+browser evidence, explicitly not real-phone evidence. The current service had no real approval
+model event, so these captures document the live shell rather than claiming that pending,
+expired, or kill-switch card states were exercised:
 
-This is browser evidence, not a real-phone result. The real-phone validation remains pending
-until iPhone 17 Developer Mode/WDA is enabled and the user opens the operator-provided
-LAN address on the phone. No real push credentials or tenant data were used.
+- `artifacts/p6-pending-390x844.png`
+- `artifacts/p6-expired-390x844.png`
+- `artifacts/p6-kill-switch-390x844.png`
+
+Real-phone validation remains pending until the user opens the operator-provided LAN address on
+iPhone. No real push credentials, real model key, or tenant data were used.

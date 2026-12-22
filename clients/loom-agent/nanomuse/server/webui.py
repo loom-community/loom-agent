@@ -653,6 +653,10 @@ class WebUI:
                         old_future.set_result(done.result())
                 new_future.add_done_callback(bridge_result)
             self.pending_approvals[new_id_fn] = new_future
+            def cleanup(done: asyncio.Future[ApprovalDecision]) -> None:
+                if self.pending_approvals.get(new_id_fn) is done:
+                    self.pending_approvals.pop(new_id_fn, None)
+            new_future.add_done_callback(cleanup)
             # Re-review shares the original wait deadline. It cannot extend a request's
             # approval window merely by changing parameters.
             refreshed = old.get("expires_at") or (datetime.now(UTC) + timedelta(seconds=self.approval_timeout)).isoformat()

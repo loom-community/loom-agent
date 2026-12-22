@@ -80,7 +80,12 @@ for the bilingual guide.
 
 ## Development
 
-Requires Python 3.12+ and `uv`.
+Requires Python 3.12+ and `uv`. The published LOOM runtime is pinned through
+`loom-runtime>=0.0.9`.
+
+Real-model digest status: no `LOOM_MODEL_BASE_URL` or model key environment variable was
+present in this run, so a real endpoint was not contacted. ScriptedModel remains the only
+locally verified model path. Do not place a key in config, journal, docs, or the repository.
 
 ```sh
 .venv/bin/pytest -q
