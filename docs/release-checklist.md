@@ -4,18 +4,28 @@ This is a preparation checklist. Do not publish or tag without explicit user con
 
 ## Required gates
 
-- [x] `pytest -q` is green on a clean checkout: `106 passed` on committed HEAD.
+- [x] `pytest -q` is green on a clean checkout: `154 passed, 3 skipped` on the working tree with
+  `loom-runtime==0.0.10`. The 3 skips are the optional WebUI behaviour tests that import
+  `nanomuse`; CI installs `clients/loom-agent[dev]` and runs them.
 - [x] `ruff check .` is clean.
 - [x] `examples/quickstart.py` exits 0.
-- [ ] CLI `init → digest → plan → approve → execute → budget → journal verify` is evidenced.
+- [x] CLI `init → digest → plan → approve → execute → budget → journal verify` is evidenced on
+  2026-12-23 with `LOOM_AGENT_DATA_DIR=/tmp/cli-ev-1797958487`: `init` printed the all-sources-off
+  defaults, `digest` returned `status=skipped, item_count=0` for the disabled sources,
+  `plan propose --cost 1.25` returned a plan hash, `approvals approve` flipped the card to
+  `approved`, `plan execute` returned `["Review milestones"]`, `budget` reported
+  `{"money": 1.25, "reach": 0, "approvals": 1, "digest_items": 0}` against limits
+  `{"money": 5.0, "reach": 3, "approvals": 3, "digest_items": 3}`, `journal verify` printed `OK`,
+  and `status`/`studio` rendered `stopped=false` plus the completed receipt.
 - [x] Framework sibling `../loom` is clean.
 - [x] Secret scan found no credential-shaped matches in tracked source/docs/scripts; test fixtures retain deliberate redaction placeholders.
 - [x] Real-model gap is reported as unverified because no endpoint was configured.
 
 ## Package and distribution gates
 
-- [x] Switched from the editable sibling dependency to `loom-runtime>=0.0.5`; a fresh
-  venv installed the PyPI `loom-runtime==0.0.5`, ran 106 tests, ruff, and quickstart.
+- [x] Switched from the editable sibling dependency to the published runtime; the floor is now
+  `loom-runtime>=0.0.10,<0.1` and `uv.lock` pins the published `0.0.10` artifact. A fresh venv
+  installed PyPI `loom-runtime==0.0.10`, then ran the full suite, ruff, and quickstart.
 - [x] Built and smoke-tested the native `darwin-arm64` PyInstaller binary: 25,444,176 bytes,
   SHA-256 `062f976ee8d17187b8e9f5490e0535e8ebef61471a4330aa5329c3ac473fe14d`; `--help`,
   `init`, all-sources-off `digest`, and `journal verify` exited 0. Linux x64 remains a CI-runner task.

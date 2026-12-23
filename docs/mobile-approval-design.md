@@ -28,12 +28,16 @@ every action; an expired card cannot be approved. This reuses the kernel's exist
 
 Current implementation boundary: the Web client maps the existing runtime `ApprovalEvent` shape
 fail-closed and calls the existing approval endpoint with an independent `plan_hash` field. The
-runtime endpoint remains authoritative for status, expiry, and hash checks. A dedicated re-review
-HTTP route and id-scoped card fetch are not yet exposed by the imported server; the client does
-not pretend they exist and renders cards only from authenticated event data already delivered to
-the account. The next server integration must add `GET /api/approvals/{id}` (account-scoped) and
-`POST /api/approvals/{id}/re-review` before those actions are enabled. Until then, re-review is a
-documented unavailable action, not a silent fallback.
+runtime endpoint remains authoritative for status, expiry, and hash checks. The imported server now
+exposes both routes: `GET /api/approvals/{approval_id}`
+(`clients/loom-agent/nanomuse/server/api.py:735`) returns the account-scoped card, and
+`POST /api/approvals/{approval_id}/re-review`
+(`clients/loom-agent/nanomuse/server/api.py:748`) requires a changed `plan_hash`, derives the new
+hash server-side, chains the fresh card to the original wait, and records `approval_re_review`. The
+decide route rechecks the supplied `plan_hash` and denies a mismatch with
+`approval_hash_mismatch_denied`. `tests/test_mobile_approval_server_contract.py` pins these routes,
+and the WebUI behaviour tests cover card chaining, expiry inheritance, and timeout cleanup; those
+tests skip when the imported client runtime is not installed.
 
 ## UI boundary
 

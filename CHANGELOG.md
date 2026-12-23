@@ -2,6 +2,18 @@
 
 ## Unreleased — M5 documentation and release preparation
 
+- Raised the runtime floor to the published `loom-runtime>=0.0.10,<0.1`, re-locked `uv.lock` to
+  0.0.10, and aligned the release-draft workflow and `scripts/build-binary.py` with that pin.
+- Built the preset on `loom.harness.simple_agent`, which 0.0.10 recommends over the deprecated
+  core factory.
+- Implemented the previously empty M5 modules: `loom_agent.export.bundle` / `bundle_json` for a
+  redacted read-only state snapshot, and `loom_agent.trust_report.report` for journal chain,
+  status, budget headroom, and denial evidence.
+- Made the kernel suite hermetic: an autouse `tests/conftest.py` fixture drops ambient
+  `LOOM_MODEL*`/`OPENAI_API_KEY` variables so digest tests never call a real endpoint, and the
+  WebUI re-review tests skip instead of failing collection when `nanomuse` is not installed.
+- Corrected the mobile approval design doc to match the server routes that exist, and refreshed
+  the release checklist with the CLI chain evidence.
 - Added architecture, security-model, experiment placeholder, and release checklist docs.
 - Documented the published-runtime dependency transition and packaging work; packaging remains preparation-only.
 - Product positioning now names a Flutter client, governance daemon, and connectors; the

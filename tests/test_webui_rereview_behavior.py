@@ -1,6 +1,8 @@
 import asyncio
 
 import pytest
+
+nanomuse = pytest.importorskip("nanomuse")
 from nanomuse.schema import RiskLevel
 from nanomuse.server.events import EventBus, Timeline
 from nanomuse.server.webui import WebUI

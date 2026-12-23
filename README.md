@@ -21,7 +21,9 @@ The P2 runtime boundary is enforced and covered by deterministic evidence:
 - journal verification and replay detect tampering and restore claim state.
 
 The evidence is `67` P2/Sentinel tests, `106` kernel regression tests, and the reproducible
-journal replay command in `docs/p2-injection-report.md`.
+journal replay command in `docs/p2-injection-report.md`. The kernel suite has since grown;
+`.venv/bin/pytest -q` reports `154 passed, 3 skipped` on `loom-runtime==0.0.10`, where the skips
+are the optional WebUI behaviour tests that need the imported client runtime.
 
 ## Connector matrix
 
@@ -67,8 +69,8 @@ content is a known difference reserved for P4. Internal nanoMuse module names re
 they are part of upstream paths or protocols; visible Web and package branding is
 loom-agent.
 
-The package now declares the published PyPI runtime `loom-runtime>=0.0.5`; `uv.lock` pins
-the published 0.0.5 artifact. The sibling `../loom` checkout remains useful for framework
+The package declares the published PyPI runtime `loom-runtime>=0.0.10,<0.1`; `uv.lock` pins
+the published 0.0.10 artifact. The sibling `../loom` checkout remains useful for framework
 development, but is not a runtime dependency of this package.
 
 ## Status
@@ -81,7 +83,7 @@ for the bilingual guide.
 ## Development
 
 Requires Python 3.12+ and `uv`. The published LOOM runtime is pinned through
-`loom-runtime>=0.0.9`.
+`loom-runtime>=0.0.10,<0.1`.
 
 Real-model digest status: no `LOOM_MODEL_BASE_URL` or model key environment variable was
 present in this run, so a real endpoint was not contacted. ScriptedModel remains the only
@@ -191,6 +193,10 @@ CLI owned because this repository has no framework Studio mount point.
 The SQLite ledger, hash-chained JSONL journal, configuration, and generated `profile.md`
 are stored in the data directory. `memory forget ID` previews the closure; `--yes` creates an
 irreversible deletion plan that still requires explicit approval and execution. M1 uses
-irreversible erasure for journal claim content via an opaque tombstone digest and re-chaining. `budget` reports today's counters and hard limits. Export,
- shutdown/removal, and trust reports are planned for M5. M4 experiments are outside this
+irreversible erasure for journal claim content via an opaque tombstone digest and re-chaining. `budget` reports today's counters and hard limits. Export
+ and trust reports are implemented as read-only library calls: `loom_agent.export.bundle` /
+ `bundle_json` return a redacted snapshot of claims, approval receipts, budget counters, and
+ kill-switch state, and `loom_agent.trust_report.report` returns journal chain validity, status
+ counts, budget headroom, and denial counts. Neither appends to the journal and neither has a CLI
+ subcommand yet. Shutdown/removal remains planned for M5. M4 experiments are outside this
  release.

@@ -235,7 +235,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "loom-runtime", specifier = ">=0.0.9" }]
+requires-dist = [{ name = "loom-runtime", specifier = ">=0.0.10,<0.1" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -245,16 +245,16 @@ dev = [
 
 [[package]]
 name = "loom-runtime"
-version = "0.0.9"
+version = "0.0.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ddgs" },
     { name = "openai" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e3/bc/dcc51cd6e67f9d5149c77f40bf0f7dff5715b864e0fa8e897675970706f0/loom_runtime-0.0.9.tar.gz", hash = "sha256:312c93cf26c6de765b6571c0cf0df63e759b762a423e636b1b580c92b9584a1e", size = 905050, upload-time = "2026-12-22T01:10:36.964Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/98/6de6ea39e52756239668984632c6c3a35ee42b16ff8cce2f1e0c8dad6fe6/loom_runtime-0.0.10.tar.gz", hash = "sha256:4470cf2002e4a7a53bf3d30360170ba6b28540e2bbba328e9019db605eb512f7", size = 906498, upload-time = "2026-12-22T01:56:46.146Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/ae/57ff6b461c62d8fdb20906b34666dc42d9c9857ee41a1f81baf97c3e4db6/loom_runtime-0.0.9-py3-none-any.whl", hash = "sha256:0a3ae49824a09cba81aaa49c1ca04630dc88915f28c1038eaa1cf5ac7a82e25f", size = 142161, upload-time = "2026-12-22T01:10:35.511Z" },
+    { url = "https://files.pythonhosted.org/packages/39/8b/2b9e22fb68597103798852c6ef9b02cbe8f3c2886ff7073ecdc02c4c8b62/loom_runtime-0.0.10-py3-none-any.whl", hash = "sha256:4f3810823a2c781324f787d4310ba85decd127c8c7e1901d66785a693eb9cd21", size = 142980, upload-time = "2026-12-22T01:56:45.316Z" },
 ]
 
 [[package]]
