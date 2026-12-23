@@ -36,7 +36,7 @@ jobs:
       - name: Provision build environment (PyPI loom-runtime, no framework checkout)
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python pyinstaller "loom-runtime>=0.0.5,<0.1"
+          uv pip install --python .venv/bin/python pyinstaller "loom-runtime>=0.0.10,<0.1"
       - name: Build binary and run --help/init/verify smoke
         run: .venv/bin/python scripts/build-binary.py --platform ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4

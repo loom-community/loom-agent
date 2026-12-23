@@ -10,7 +10,7 @@ Usage:
 Requires PyInstaller plus the runtime deps (loom-runtime or a sibling ../loom
 checkout, pydantic, ddgs) importable by the running interpreter, e.g.:
     uv venv /tmp/loom-build && uv pip install --python /tmp/loom-build/bin/python \
-        pyinstaller "loom-runtime>=0.0.5,<0.1"
+        pyinstaller "loom-runtime>=0.0.10,<0.1"
 """
 
 from __future__ import annotations

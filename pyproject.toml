@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "GPL-3.0 governance kernel daemon for the nanoMuse multi-endpoint client base"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
-dependencies = ["loom-runtime>=0.0.9"]
+dependencies = ["loom-runtime>=0.0.10,<0.1"]
 
 [project.scripts]
 loom-agent = "loom_agent.cli:main"
