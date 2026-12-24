@@ -1,6 +1,6 @@
 # loom-agent
 
-`loom-agent` is a multi-endpoint personal agent with a LOOM governance kernel. This repository contains the Python governance
+`loom-agent` is a multi-endpoint personal agent with a LOOM (Loop Orchestration & Operations Management) governance kernel. This repository contains the Python governance
 kernel and its auditable memory ledger, local digest, plan-bound approvals, effect gates,
 capability grants, dual daily budgets, and file-backed kill switch. The selective nanoMuse
 multi-endpoint base and connector surfaces are separate product layers; this Python package is
