@@ -5,7 +5,7 @@ This is a preparation checklist. Do not publish or tag without explicit user con
 ## Required gates
 
 - [x] `pytest -q` is green on a clean checkout: `154 passed, 3 skipped` on the working tree with
-  `loom-runtime==0.0.10`. The 3 skips are the optional WebUI behaviour tests that import
+  `loom-runtime==0.0.12`. The 3 skips are the optional WebUI behaviour tests that import
   `nanomuse`; CI installs `clients/loom-agent[dev]` and runs them.
 - [x] `ruff check .` is clean.
 - [x] `examples/quickstart.py` exits 0.
@@ -19,13 +19,17 @@ This is a preparation checklist. Do not publish or tag without explicit user con
   and `status`/`studio` rendered `stopped=false` plus the completed receipt.
 - [x] Framework sibling `../loom` is clean.
 - [x] Secret scan found no credential-shaped matches in tracked source/docs/scripts; test fixtures retain deliberate redaction placeholders.
-- [x] Real-model gap is reported as unverified because no endpoint was configured.
+- [x] Real-model digest smoke verified on 2026-12-25 with `loom-runtime==0.0.12` and an
+  environment-injected endpoint/key; usage accounting recorded in
+  `docs/real-model-digest-evidence.md`.
 
 ## Package and distribution gates
 
 - [x] Switched from the editable sibling dependency to the published runtime; the floor is now
-  `loom-runtime>=0.0.10,<0.1` and `uv.lock` pins the published `0.0.10` artifact. A fresh venv
-  installed PyPI `loom-runtime==0.0.10`, then ran the full suite, ruff, and quickstart.
+  `loom-runtime>=0.0.10,<0.1` and `uv.lock` pins the published `0.0.12` artifact. On 2026-12-25
+  `uv sync --group dev` installed PyPI `loom-runtime==0.0.12`, then the full suite, ruff, and
+  quickstart were re-run; installing `clients/loom-agent[dev]` additionally ran the WebUI
+  behaviour tests (`158 passed`).
 - [x] Built and smoke-tested the native `darwin-arm64` PyInstaller binary: 25,444,176 bytes,
   SHA-256 `062f976ee8d17187b8e9f5490e0535e8ebef61471a4330aa5329c3ac473fe14d`; `--help`,
   `init`, all-sources-off `digest`, and `journal verify` exited 0. Linux x64 remains a CI-runner task.

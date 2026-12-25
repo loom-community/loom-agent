@@ -2,6 +2,10 @@
 
 ## Unreleased — M5 documentation and release preparation
 
+- Re-locked `uv.lock` to the published `loom-runtime==0.0.12` (constraint unchanged at
+  `>=0.0.10,<0.1`); re-ran the full suite (`154 passed, 3 skipped`; `158 passed` with
+  `clients/loom-agent[dev]` installed), ruff, quickstart, and a real-model digest smoke with
+  usage accounting evidence.
 - Raised the runtime floor to the published `loom-runtime>=0.0.10,<0.1`, re-locked `uv.lock` to
   0.0.10, and aligned the release-draft workflow and `scripts/build-binary.py` with that pin.
 - Built the preset on `loom.harness.simple_agent`, which 0.0.10 recommends over the deprecated

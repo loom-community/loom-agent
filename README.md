@@ -22,7 +22,7 @@ The P2 runtime boundary is enforced and covered by deterministic evidence:
 
 The evidence is `67` P2/Sentinel tests, `106` kernel regression tests, and the reproducible
 journal replay command in `docs/p2-injection-report.md`. The kernel suite has since grown;
-`.venv/bin/pytest -q` reports `154 passed, 3 skipped` on `loom-runtime==0.0.10`, where the skips
+`.venv/bin/pytest -q` reports `154 passed, 3 skipped` on `loom-runtime==0.0.12`, where the skips
 are the optional WebUI behaviour tests that need the imported client runtime.
 
 ## Connector matrix
@@ -70,7 +70,7 @@ they are part of upstream paths or protocols; visible Web and package branding i
 loom-agent.
 
 The package declares the published PyPI runtime `loom-runtime>=0.0.10,<0.1`; `uv.lock` pins
-the published 0.0.10 artifact. The sibling `../loom` checkout remains useful for framework
+the published 0.0.12 artifact. The sibling `../loom` checkout remains useful for framework
 development, but is not a runtime dependency of this package.
 
 ## Status
@@ -85,9 +85,10 @@ for the bilingual guide.
 Requires Python 3.12+ and `uv`. The published LOOM runtime is pinned through
 `loom-runtime>=0.0.10,<0.1`.
 
-Real-model digest status: no `LOOM_MODEL_BASE_URL` or model key environment variable was
-present in this run, so a real endpoint was not contacted. ScriptedModel remains the only
-locally verified model path. Do not place a key in config, journal, docs, or the repository.
+Real-model digest status: a one-off real-model digest smoke ran on 2026-12-25 against
+`loom-runtime==0.0.12` with the endpoint and key injected only through environment variables;
+usage accounting was recorded (see `docs/real-model-digest-evidence.md`). ScriptedModel remains
+the default offline path. Do not place a key in config, journal, docs, or the repository.
 
 ```sh
 .venv/bin/pytest -q
