@@ -27,7 +27,8 @@
   [docs/p4-relay-report.md](docs/p4-relay-report.md)。
 - **P6 准备** —— 审批卡片绑定计划 hash、effect、过期时间、预算快照与可见的 kill switch 状态；
   主动触达计量把有用/打扰反馈、触达事件与抑制记入 journal，并受同一套日限额约束。这只是准备：
-  14 天实验尚未开始，也不使用真实租户。
+  14 天实验尚未开始，也不使用真实租户。卡片契约与数据流见
+  [docs/mobile-approval-design.md](docs/mobile-approval-design.md)。
 
 证据：[docs/p2-injection-report.md](docs/p2-injection-report.md) 记录了 `67` 项 P2/Sentinel 测试与
 `106` 项内核回归测试，并给出可复现的 journal 重放命令。此后测试继续增长：在
@@ -110,7 +111,8 @@ LOOM_AGENT_DATA_DIR=/tmp/my-agent .venv/bin/loom-agent resume
 记入 journal 并显式拒绝或排队。`stop` 阻止一切 write 及以上动作，直到执行 `resume`。
 `loom-agent update` 只记录用户触发的通知，绝不静默下载或替换自身。
 
-其他 CLI：`memory list/show/correct/forget`、`journal verify`、`status`，以及离线 Studio 视图
+其他 CLI：`plan show`、`approvals show`、`approvals reject`、
+`memory list/show/correct/forget`、`journal verify`、`status`，以及离线 Studio 视图
 `loom-agent studio`——它渲染同一份 journal 支撑的审批收件箱与回执命令。执行仍归应用与 CLI，
 因为本仓库没有框架 Studio 挂载点。
 
@@ -196,6 +198,8 @@ Android 构建仍被导入的 `:rclone:` 依赖阻塞。
 - 仓内文档：[架构](docs/architecture.md)、[安全模型](docs/security-model.md)、
   [治理可移植性](docs/governance-portability.md)、[P2 注入报告](docs/p2-injection-report.md)、
   [P4 中继报告](docs/p4-relay-report.md)、[P6 准备](docs/p6-preparation.md)、
+  [移动端审批设计](docs/mobile-approval-design.md)、
+  [14 天实验协议](docs/experiment.md)、
   [发布清单](docs/release-checklist.md)。
 - [`loom`](https://github.com/loom-community/loom) —— 提供 journal、policy 门禁与预算语义的运行时
   （`pip install loom-runtime`）。

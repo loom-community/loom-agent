@@ -34,7 +34,8 @@ What is enforced and evidenced today:
 - **P6 preparation** — approval cards bind plan hash, effect, expiry, budget snapshot, and
   visible kill-switch state; the proactive meter journals useful/intrusive feedback, reach
   events, and suppressions under the same daily limits. This is preparation only: the 14-day
-  experiment has not started and no real tenant is used.
+  experiment has not started and no real tenant is used. The card contract and data flow are in
+  [docs/mobile-approval-design.md](docs/mobile-approval-design.md).
 
 Evidence: `67` P2/Sentinel tests and `106` kernel regression tests are described in
 [docs/p2-injection-report.md](docs/p2-injection-report.md) with a reproducible journal-replay
@@ -127,10 +128,11 @@ to those ceilings. Exceeded budgets are journaled and rejected or queued explici
 blocks every write-or-higher action until `resume` is issued. `loom-agent update` only records a
 user-triggered notification; it never downloads or replaces itself silently.
 
-Other CLI surfaces: `memory list/show/correct/forget`, `journal verify`, `status`, and the
-offline Studio view `loom-agent studio`, which renders the same journal-backed approval inbox and
-receipt commands. Execution remains application- and CLI-owned because this repository has no
-framework Studio mount point.
+Other CLI surfaces: `plan show`, `approvals show`, `approvals reject`,
+`memory list/show/correct/forget`, `journal verify`, `status`, and the offline Studio view
+`loom-agent studio`, which renders the same journal-backed approval inbox and receipt commands.
+Execution remains application- and CLI-owned because this repository has no framework Studio mount
+point.
 
 ## Connectors
 
@@ -230,7 +232,9 @@ single digest smoke, not a model-quality evaluation.
 - In-repository docs: [architecture](docs/architecture.md),
   [security model](docs/security-model.md), [governance portability](docs/governance-portability.md),
   [P2 injection report](docs/p2-injection-report.md), [P4 relay report](docs/p4-relay-report.md),
-  [P6 preparation](docs/p6-preparation.md), [release checklist](docs/release-checklist.md).
+  [P6 preparation](docs/p6-preparation.md),
+  [mobile approval design](docs/mobile-approval-design.md),
+  [14-day experiment protocol](docs/experiment.md), [release checklist](docs/release-checklist.md).
 - [`loom`](https://github.com/loom-community/loom) — the runtime that provides the journal, policy
   gate, and budget semantics (`pip install loom-runtime`).
 - [`loom-code`](https://github.com/loom-community/loom-code) — governed Rust coding agent.
