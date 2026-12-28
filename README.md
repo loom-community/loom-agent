@@ -192,6 +192,9 @@ the data directory. `memory forget ID` previews the closure; `--yes` creates an 
 deletion plan that still requires explicit approval and execution. M1 uses irreversible erasure
 for journal claim content via an opaque tombstone digest and re-chaining. `budget` reports
 today's counters and hard limits.
+`memory confirm ID` proposes the approval that promotes a quarantined claim; it supersedes the
+active claim it contradicts and refuses external material. A claim may carry an expiry, and the
+profile archives the oldest active claims in the ledger once it reaches its budget.
 
 Export and trust reports are read-only library calls: `loom_agent.export.bundle` / `bundle_json`
 return a redacted snapshot of claims, approval receipts, budget counters, and kill-switch state,

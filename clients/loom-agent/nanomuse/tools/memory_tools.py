@@ -47,6 +47,7 @@ class Remember(BaseTool):
         a = super().assess(args)
         # what is remembered stays and shapes every later turn: a change, not a read
         a.risk = RiskLevel.MODERATE
+        a.writes_memory = True
         verb = "update memory" if args.get("replaces") else "remember"
         a.summary = f"{verb}: {_short(args.get('content'))}"
         return a
@@ -165,18 +166,21 @@ class Forget(BaseTool):
     ) -> ToolResult:
         # Name what was forgotten: the result is what the person sees in the chat,
         # and the deletion is in the memory changes, where it can be undone.
+        restorable = self.governance is None
+        tail = (
+            "The deletion is in the memory changes and can be undone."
+            if restorable
+            else "The deletion is erased for good, as the governance ledger requires."
+        )
         if memory_id:
             item = self.store.get(memory_id)
             if item is None:
                 return ToolResult(output=f"No memory with id {memory_id}.")
             if self.governance is not None:
                 self.governance.memory_forget(memory_id)
-            self.store.forget(memory_id)
+            self.store.forget(memory_id, restorable=restorable)
             return ToolResult(
-                output=(
-                    f"Forgot {item.id}: {item.content}. "
-                    "The deletion is in the memory changes and can be undone."
-                )
+                output=f"Forgot {item.id}: {item.content}. {tail}"
             )
         if query:
             items = self.store.matching(query)
@@ -185,13 +189,13 @@ class Forget(BaseTool):
             if self.governance is not None:
                 for item in items:
                     self.governance.memory_forget(item.id)
-            self.store.forget_matching(query)
+            self.store.forget_matching(query, restorable=restorable)
             lines = "\n".join(i.render() for i in items)
             return ToolResult(
                 output=(
                     f"Forgot {len(items)} memor{'y' if len(items) == 1 else 'ies'} "
                     f"matching '{query}':\n{lines}\n"
-                    "The deletion is in the memory changes and can be undone."
+                    f"{tail}"
                 )
             )
         return ToolResult.fail("provide memory_id or query")
@@ -230,6 +234,7 @@ class ProfileDoc(BaseTool):
             )
         a = super().assess(args)
         a.summary = f"update {doc.upper()}.md"
+        a.writes_memory = True
         return a
 
     async def execute(

@@ -2,6 +2,13 @@
 
 ## Unreleased — M5 documentation and release preparation
 
+- Closed the memory review P1 gaps: a journaled `confirm` promotes a quarantined claim (CLI
+  `memory confirm`, approval-bound, and `GovernanceBridge.memory_confirm` for a runtime id),
+  the profile compacts archived claims inside its budget instead of failing, claims accept an
+  `expires_at` that removes them from the listing and the profile, a governed forget erases the
+  runtime copy and its vectors instead of leaving a restorable log entry, `clear()` is logged,
+  and a memory write after private data was read asks for approval in every mode. Added
+  `tests/test_memory_p1.py` and `clients/loom-agent/tests/test_memory_p1.py`.
 - Fixed the four confirmed memory P0 findings: each projected runtime memory keeps its own
   ledger subject instead of sharing `runtime:memory`, `Memory.add` is blocked by the `STOP`
   marker, an unverified inferred projection is recorded at confidence 0.6 and quarantined, and

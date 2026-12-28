@@ -58,10 +58,19 @@ class Memory:
               id INTEGER PRIMARY KEY, claim_id TEXT NOT NULL, conflicting_claim_id TEXT,
               reason TEXT NOT NULL, FOREIGN KEY(claim_id) REFERENCES claims(id)
             );
+            CREATE TABLE IF NOT EXISTS claim_expiry (
+              claim_id TEXT PRIMARY KEY, expires_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS claim_lookup ON claims(subject, predicate, status);
             """
         )
         self.conn.commit()
+
+    def _live_filter(self) -> tuple[str, str]:
+        return (
+            " AND id NOT IN (SELECT claim_id FROM claim_expiry WHERE expires_at<=?)",
+            datetime.now(UTC).isoformat(),
+        )
 
     def add(
         self,
@@ -73,12 +82,18 @@ class Memory:
         confidence: float = 1.0,
         supersedes: str | None = None,
         claim_id: str | None = None,
+        expires_at: str | None = None,
     ) -> str:
         self._require_write("write")
         if source not in {"explicit", "inferred", "external"}:
             raise ValueError("source must be explicit, inferred, or external")
         if not 0 <= confidence <= 1:
             raise ValueError("confidence must be between zero and one")
+        if expires_at is not None:
+            try:
+                datetime.fromisoformat(expires_at)
+            except ValueError as exc:
+                raise ValueError("expires_at must be an ISO 8601 timestamp") from exc
         claim_id = claim_id or str(uuid.uuid4())
         # Redact claim text once, before it can reach the journal, SQLite, profile, or CLI.
         # The journal representation is therefore also the canonical rebuild representation.
@@ -90,9 +105,11 @@ class Memory:
             source == "inferred" and confidence < INFERRED_PROMOTION_CONFIDENCE
         ):
             status = QUARANTINE
+        expiry_filter, now = self._live_filter()
         conflicts = self.conn.execute(
-            "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? AND status=?",
-            (subject, predicate, obj, ACTIVE),
+            "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? AND status=?"
+            f"{expiry_filter}",
+            (subject, predicate, obj, ACTIVE, now),
         ).fetchall()
         if conflicts:
             status = QUARANTINE
@@ -109,6 +126,7 @@ class Memory:
                 "status": status,
                 "supersedes": supersedes,
                 "created_at": created_at,
+                "expires_at": expires_at,
             },
         )
         self.conn.execute(
@@ -126,6 +144,11 @@ class Memory:
                 event["seq"],
             ),
         )
+        if expires_at is not None:
+            self.conn.execute(
+                "INSERT INTO claim_expiry(claim_id,expires_at) VALUES (?,?)",
+                (claim_id, expires_at),
+            )
         for conflict in conflicts:
             self.conn.execute(
                 "INSERT INTO confirmations(claim_id,conflicting_claim_id,reason) VALUES (?,?,?)",
@@ -148,8 +171,11 @@ class Memory:
     def list(self, include_quarantine: bool = False) -> list[Claim]:
         statuses = (ACTIVE, QUARANTINE) if include_quarantine else (ACTIVE,)
         placeholders = ",".join("?" for _ in statuses)
+        expiry_filter, now = self._live_filter()
         rows = self.conn.execute(
-            f"SELECT * FROM claims WHERE status IN ({placeholders}) ORDER BY created_seq", statuses
+            f"SELECT * FROM claims WHERE status IN ({placeholders}){expiry_filter} "
+            "ORDER BY created_seq",
+            (*statuses, now),
         ).fetchall()
         return [Claim(**dict(row)) for row in rows]
 
@@ -173,6 +199,43 @@ class Memory:
         self._render()
         return new_id
 
+    def confirm(self, claim_id: str) -> str:
+        """Promote a quarantined claim after an explicit confirmation.
+
+        An active claim on the same subject and predicate is superseded, so a confirmed
+        fact resolves the contradiction instead of sitting beside it. External claims stay
+        quarantined: source text is data, never a fact the person confirmed.
+        """
+        self._require_write("write")
+        claim = self.show(claim_id)
+        if claim is None:
+            raise KeyError(claim_id)
+        if claim.source == "external":
+            raise ValueError("external claims cannot be confirmed")
+        if claim.status == ACTIVE:
+            return claim_id
+        if claim.status == SUPERSEDED:
+            raise ValueError("superseded claims cannot be confirmed")
+        expiry_filter, now = self._live_filter()
+        conflicts = self.conn.execute(
+            "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? AND status=?"
+            f"{expiry_filter}",
+            (claim.subject, claim.predicate, claim.object, ACTIVE, now),
+        ).fetchall()
+        for conflict in conflicts:
+            self.journal.append(
+                "supersede", {"old_claim_id": conflict["id"], "new_claim_id": claim_id}
+            )
+            self.conn.execute(
+                "UPDATE claims SET status=? WHERE id=?", (SUPERSEDED, conflict["id"])
+            )
+        self.journal.append("confirm", {"claim_id": claim_id})
+        self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, claim_id))
+        self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (claim_id,))
+        self.conn.commit()
+        self._render()
+        return claim_id
+
     def preview_forget(self, claim_id: str) -> dict[str, object]:
         claim = self.show(claim_id)
         if claim is None:
@@ -195,6 +258,7 @@ class Memory:
             "DELETE FROM confirmations WHERE claim_id=? OR conflicting_claim_id=?",
             (claim_id, claim_id),
         )
+        self.conn.execute("DELETE FROM claim_expiry WHERE claim_id=?", (claim_id,))
         self.conn.execute("UPDATE claims SET supersedes=NULL WHERE supersedes=?", (claim_id,))
         row = self.conn.execute("SELECT created_seq FROM claims WHERE id=?", (claim_id,)).fetchone()
         self.conn.execute("DELETE FROM claims WHERE id=?", (claim_id,))
@@ -235,20 +299,41 @@ class Memory:
         KillSwitch(self.db.parent, self.journal).require(effect)
 
     def _render(self) -> None:
+        expiry_filter, now = self._live_filter()
         rows = self.conn.execute(
-            "SELECT subject,predicate,object FROM claims WHERE status=? ORDER BY created_seq",
-            (ACTIVE,),
+            "SELECT subject,predicate,object FROM claims WHERE status=?"
+            f"{expiry_filter} ORDER BY created_seq DESC",
+            (ACTIVE, now),
         ).fetchall()
-        rendered = "# Profile\n\n" + "".join(
+        header = "# Profile\n\n"
+        lines = [
             f"- {row['subject']}: {row['predicate']} = {row['object']}\n" for row in rows
-        )
-        if len(rendered) > self.profile_limit:
+        ]
+        if lines and len(header) + len(lines[0]) > self.profile_limit:
             raise ValueError("profile limit exceeded")
+        kept: list[str] = []
+        used = len(header)
+        for line in lines:
+            if used + len(line) > self.profile_limit:
+                break
+            kept.append(line)
+            used += len(line)
+        archived = len(lines) - len(kept)
+        if archived:
+            marker = f"- {archived} older claims archived in the ledger\n"
+            while kept and used + len(marker) > self.profile_limit:
+                used -= len(kept.pop())
+                archived += 1
+                marker = f"- {archived} older claims archived in the ledger\n"
+            if used + len(marker) <= self.profile_limit:
+                kept.append(marker)
+        rendered = header + "".join(reversed(kept))
         self.profile.write_text(rendered, encoding="utf-8")
 
     def rebuild(self) -> None:
         self.conn.execute("DELETE FROM confirmations")
         self.conn.execute("DELETE FROM claims")
+        self.conn.execute("DELETE FROM claim_expiry")
         records = list(self.journal.records())
         tombstones = {
             record["payload"]["claim_id"]
@@ -275,15 +360,22 @@ class Memory:
                         record["seq"],
                     ),
                 )
+                if payload.get("expires_at"):
+                    self.conn.execute(
+                        "INSERT OR REPLACE INTO claim_expiry(claim_id,expires_at) VALUES (?,?)",
+                        (payload["id"], payload["expires_at"]),
+                    )
                 conflicts = self.conn.execute(
                     "SELECT id FROM claims WHERE subject=? AND predicate=? AND object<>? "
-                    "AND status=? AND id<>?",
+                    "AND status=? AND id<>?"
+                    " AND id NOT IN (SELECT claim_id FROM claim_expiry WHERE expires_at<=?)",
                     (
                         payload["subject"],
                         payload["predicate"],
                         payload["object"],
                         ACTIVE,
                         payload["id"],
+                        datetime.now(UTC).isoformat(),
                     ),
                 ).fetchall()
                 for conflict in conflicts:
@@ -306,5 +398,11 @@ class Memory:
                 self.conn.execute("UPDATE claims SET status=? WHERE id=?", (SUPERSEDED, old_id))
                 self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, new_id))
                 self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (new_id,))
+            elif record["kind"] == "confirm":
+                claim_id = record["payload"]["claim_id"]
+                if claim_id in tombstones:
+                    continue
+                self.conn.execute("UPDATE claims SET status=? WHERE id=?", (ACTIVE, claim_id))
+                self.conn.execute("DELETE FROM confirmations WHERE claim_id=?", (claim_id,))
         self.conn.commit()
         self._render()

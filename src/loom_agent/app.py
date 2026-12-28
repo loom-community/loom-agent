@@ -59,7 +59,7 @@ class PersonalApp:
                 effect = Effect(step.effect)
                 if effect is Effect.propose:
                     outputs.append(step.description)
-                elif step.payload.get("action") in {"correct", "forget"}:
+                elif step.payload.get("action") in {"correct", "forget", "confirm"}:
                     check_effect(step.effect, approved=True)
                     self._execute_memory(step.payload)
                 elif step.payload:
@@ -84,6 +84,8 @@ class PersonalApp:
             self.memory.forget(claim_id)
         elif action == "correct":
             self.memory.correct(claim_id, payload["object"])
+        elif action == "confirm":
+            self.memory.confirm(claim_id)
         else:
             raise ValueError("unknown memory action")
 

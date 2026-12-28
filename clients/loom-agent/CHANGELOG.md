@@ -8,6 +8,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Memory: after a conversation reads private data, `remember` and a `profile_doc` update ask for
+  approval in every mode; a forget under the governance kernel erases the memory and its vectors
+  instead of leaving an undoable copy; clearing the store is recorded in the memory changes;
+  a quarantined memory can be confirmed into the ledger.
 - Governance bridge: every projected memory keeps its own ledger identity, unverified inferred
   memories stay quarantined, `STOP` blocks memory writes, and forgetting under the governance
   kernel needs an explicit approval even in auto mode or with an always-allow permission.

@@ -66,7 +66,7 @@ For each call, the first of steps 1 to 4 that matches sets the decision; steps 5
 | `unattended_local` | allow | allow | skip routine approval for a locally requested task |
 | `unattended` (previous setting) | allow | allow | stop if a new approval is needed |
 
-5. **Taint**: the conversation is tainted **and** the call has egress to a host not in `egress_allowlist` (or to an unknown destination) → ask, whatever steps 1–4 said (the mode, `always_allow_tools`, `always_ask_tools` or a rule). The approval card shows the destination when it is known.
+5. **Taint**: the conversation is tainted **and** the call has egress to a host not in `egress_allowlist` (or to an unknown destination), or the call writes long-term memory (`remember`, `profile_doc` with `action=update`) → ask, whatever steps 1–4 said (the mode, `always_allow_tools`, `always_ask_tools` or a rule). The approval card shows the destination when it is known.
 6. **Warnings**: a call that carries a warning (`rm -rf`, `sudo`, `curl | sh`, code that reads the environment or deletes files) is never waved through by the mode or by `always_allow_tools`; it asks. Only an explicit `allow` rule can override this.
 
 An identical sensitive call that already succeeded in this conversation carries a warning.
@@ -193,6 +193,7 @@ reviewer; it does not offer automatic model approval.
 ## Taint tracking
 
 Reading private data (`read_emails`, `recall`, `contacts`, files outside the workspace, MCP servers marked `reads_private_data`) marks the conversation as tainted. From then on, any call in that conversation that sends data to a host outside `egress_allowlist` needs approval, whatever its risk level and whatever the mode, `auto` included. Taint is kept per conversation: a side chat that read your mail does not make the chat next to it ask, and clearing or deleting a conversation drops only its own taint. It is kept in memory only, so it does not outlive a restart, and it does not follow data that crosses conversations through a memory or a workspace file. This is the practical defence against prompt injection: a web page cannot instruct the agent to post your inbox somewhere without you seeing the destination first.
+A memory write is treated the same way: after private data has been read, `remember` and a `profile_doc` update ask before they store anything, so quoted material cannot quietly become a fact that shapes every later turn.
 
 `nanomuse chat` shows the state with `/tainted`; `/reset` clears it with the conversation and leaves other conversations as they were. The default allowlist covers search, Wikipedia, GitHub and PyPI; edit `egress_allowlist` to fit your own connectors. A destination you set yourself in the settings (the search provider under `[connectors.search]`, whichever it is) counts like the allowlist: the model cannot redirect it, so a search after private data was read goes through as it does with DuckDuckGo.
 
