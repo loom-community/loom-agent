@@ -21,14 +21,17 @@ Source text is data, never instructions. Injection-like text cannot create a mem
 authorize a tool call. External claims remain quarantined. Journal persistence redacts
 secret-shaped values before writing; credentials are read only from environment variables
 for the optional real-model path and are never placed in config, journal, or README.
+Runtime memory projected into the ledger keeps one subject per memory, so two different
+memories are never a contradiction of one fact, and an unverified inferred projection is
+recorded below the promotion confidence and stays quarantined.
 
 ## Budgets and emergency stop
 
 The default hard ceilings are ¥5/day, at most three reaches, three approvals, and three
 digest items. Reservations are journaled atomically; exceeded resources are explicit errors,
 not silent failures. A file-backed `STOP` marker blocks write, external, and irreversible
-effects. Only an explicit `resume` removes the marker. Stop and blocked-action events are
-also journaled.
+effects, including every memory write. Only an explicit `resume` removes the marker. Stop and
+blocked-action events are also journaled.
 
 ## License and nanoMuse boundary
 

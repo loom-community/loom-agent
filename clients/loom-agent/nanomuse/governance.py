@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ try:
     from loom_agent import Effect, Plan, PlanStep
 except ImportError as exc:  # runtime must be installed with the governance kernel
     raise ImportError("loom-agent governance kernel is required for P2 runtime injection") from exc
+
+UNVERIFIED_INFERRED_CONFIDENCE = 0.6
 
 
 class GovernanceBridge:
@@ -87,7 +90,9 @@ class GovernanceBridge:
         if effect in {Effect.read, Effect.propose}:
             return True
         call_hash = self._hash(tool, args)
-        standing = grant_scope in {"once", "conversation", "session", "24h", "always"} or auto
+        standing = (grant_scope in {"once", "conversation", "session", "24h", "always"} or auto) and (
+            effect is not Effect.irreversible
+        )
         if standing:
             standing_key = (tool, grant_scope or "auto", target or "", conversation_id or "")
             prior = self._standing_hashes.get(standing_key)
@@ -128,10 +133,13 @@ class GovernanceBridge:
         return None
 
     def memory_add(self, content: str, *, source: str = "runtime", runtime_id: str | None = None,
-                   supersedes: str | None = None, trusted_explicit: bool = False):
+                   supersedes: str | None = None, trusted_explicit: bool = False,
+                   confidence: float | None = None):
         claim_source = source if source in {"explicit", "inferred", "external"} else "inferred"
         if claim_source == "explicit" and not trusted_explicit:
             claim_source = "inferred"
+        if confidence is None:
+            confidence = UNVERIFIED_INFERRED_CONFIDENCE if claim_source == "inferred" else 1.0
         mapped_supersedes = None
         if supersedes is not None:
             mapped_supersedes = self._map_runtime_id(supersedes)
@@ -139,8 +147,10 @@ class GovernanceBridge:
                 mapped_supersedes = supersedes
             if mapped_supersedes is None:
                 self.journal.append("supersedes_unmapped", {"runtime_id": supersedes})
-        claim_id = self.memory.add("runtime", "memory", content, source=claim_source,
-                                   supersedes=mapped_supersedes)
+        note_id = str(uuid.uuid4())
+        claim_id = self.memory.add(f"note:{note_id}", "memory", content, source=claim_source,
+                                   confidence=confidence, supersedes=mapped_supersedes,
+                                   claim_id=note_id)
         claim = self.memory.show(claim_id)
         self.journal.append("memory_projection", {"claim_id": claim_id, "runtime_id": runtime_id or "",
                                                     "source": source,
