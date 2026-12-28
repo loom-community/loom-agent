@@ -2,6 +2,12 @@
 
 ## Unreleased — M5 documentation and release preparation
 
+- Fixed the four confirmed memory P0 findings: each projected runtime memory keeps its own
+  ledger subject instead of sharing `runtime:memory`, `Memory.add` is blocked by the `STOP`
+  marker, an unverified inferred projection is recorded at confidence 0.6 and quarantined, and
+  an `irreversible` call is no longer exempted by auto mode or a standing grant. Added a
+  regression test for each (`159 passed` kernel suite; memory, projection and Sentinel tests
+  in `clients/loom-agent` pass).
 - Re-locked `uv.lock` to the published `loom-runtime==0.0.12` (constraint unchanged at
   `>=0.0.10,<0.1`); re-ran the full suite (`154 passed, 3 skipped`; `158 passed` with
   `clients/loom-agent[dev]` installed), ruff, quickstart, and a real-model digest smoke with

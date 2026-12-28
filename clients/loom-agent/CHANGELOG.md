@@ -8,6 +8,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Governance bridge: every projected memory keeps its own ledger identity, unverified inferred
+  memories stay quarantined, `STOP` blocks memory writes, and forgetting under the governance
+  kernel needs an explicit approval even in auto mode or with an always-allow permission.
+
 ### Web
 
 ### Desktop

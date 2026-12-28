@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from loom_agent import Config, PersonalApp
+from loom_agent.memory import INFERRED_PROMOTION_CONFIDENCE
 from loom_agent.policy_ext import Effect
 
 from nanomuse.config import SentinelSettings
@@ -65,6 +66,42 @@ def test_memory_projection_records_provenance_and_quarantine(tmp_path):
     assert external.status == "quarantine"
     gov.memory_forget(claim.id)
     assert any(r["kind"] in {"tombstone", "memory_forget"} for r in gov.journal.records())
+
+
+def test_each_runtime_memory_keeps_its_own_ledger_identity(tmp_path):
+    gov = bridge(tmp_path)
+    first = gov.memory_add("prefers tea", source="explicit", trusted_explicit=True,
+                           runtime_id="m_one")
+    second = gov.memory_add("lives in Shanghai", source="explicit", trusted_explicit=True,
+                            runtime_id="m_two")
+    assert (first.subject, first.predicate) != (second.subject, second.predicate)
+    assert first.status == second.status == "active"
+    profile = gov.memory.profile.read_text()
+    assert "prefers tea" in profile and "lives in Shanghai" in profile
+    assert gov.memory.conn.execute("SELECT COUNT(*) FROM confirmations").fetchone()[0] == 0
+
+
+def test_unverified_inferred_memory_cannot_bypass_the_confidence_gate(tmp_path):
+    gov = bridge(tmp_path)
+    claim = gov.memory_add("lives in Shanghai", source="inferred", runtime_id="m_one")
+    assert claim.confidence < INFERRED_PROMOTION_CONFIDENCE
+    assert claim.status == "quarantine"
+    assert "lives in Shanghai" not in gov.memory.profile.read_text()
+    verified = gov.memory_add("lives in Shanghai", source="explicit", trusted_explicit=True)
+    assert verified.status == "active"
+
+
+def test_auto_and_standing_grants_cannot_exempt_irreversible_forget(tmp_path):
+    gov = bridge(tmp_path)
+    args = {"memory_id": "m_one"}
+    with pytest.raises(PermissionError, match="approval"):
+        gov.authorize("forget", args, Effect.irreversible, auto=True)
+    with pytest.raises(PermissionError, match="approval"):
+        gov.authorize("forget", args, Effect.irreversible, grant_scope="always")
+    assert gov.authorize("remember", {"content": "prefers tea"}, Effect.write, auto=True)
+    assert gov.authorize("forget", args, Effect.irreversible, approved=True)
+    with pytest.raises(PermissionError, match="approval|completed"):
+        gov.authorize("forget", args, Effect.irreversible, auto=True)
 
 
 def test_memory_tool_field_ownership_and_profile_projection(tmp_path):

@@ -2,6 +2,7 @@ import pytest
 
 from loom_agent.config import Config
 from loom_agent.journal import Journal
+from loom_agent.kill_switch import KillSwitch
 from loom_agent.memory import Memory
 
 
@@ -43,6 +44,19 @@ def test_write_classification_external_attack_and_low_confidence(tmp_path):
     assert {claim.id for claim in memory.list(True)} == {explicit, external, inferred}
     assert "remember me forever" not in memory.profile.read_text()
     assert journal.read(2)["payload"]["status"] == "quarantine"
+
+
+def test_kill_switch_blocks_memory_add_until_resumed(tmp_path):
+    memory, journal = ledger(tmp_path)
+    switch = KillSwitch(tmp_path, journal)
+    switch.stop()
+    with pytest.raises(PermissionError, match="kill switch"):
+        memory.add("user", "likes", "tea")
+    assert memory.list(True) == []
+    assert not any(record["kind"] == "claim" for record in journal.records())
+    assert not memory.profile.exists()
+    switch.resume()
+    assert memory.show(memory.add("user", "likes", "tea")).status == "active"
 
 
 def test_conflict_waits_for_confirmation_and_correct_supersedes(tmp_path):

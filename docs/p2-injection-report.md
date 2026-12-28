@@ -24,6 +24,12 @@ Memory tools still use the runtime SQLite store for compatibility, but their ker
 happens first and the runtime SQLite row is linked afterward. Replaces/similar rewrites carry
 supersedes, query forget maps every runtime id, external source claims are quarantined, and the
 Markdown profile remains a projection, not the authority.
+Each projected memory owns its ledger subject (`note:<claim id>`), so a second memory is no
+longer filed as a contradiction of the first. An inferred projection carries confidence 0.6
+unless a caller supplies one, which keeps it quarantined until a trusted explicit source
+promotes it. `Memory.add` honours the kill switch like `correct` and `forget`, and an
+`irreversible` call needs its own plan approval: neither auto mode nor a standing grant
+exempts it.
 
 ## Tests
 
@@ -39,7 +45,8 @@ PYTHONPATH=src:clients/loom-agent .venv/bin/pytest -q clients/loom-agent/tests/t
 The P2 tests cover unapproved write/external denial, exact parameter hash binding, approval
 consumption on repeat, dual-budget and STOP enforcement, external-memory quarantine, memory
 field ownership, profile projection, and a Sentinel budget exception that blocks execution.
-Grant and auto decisions pass their scope into the bridge rather than being blanket-denied.
+Grant and auto decisions pass their scope into the bridge rather than being blanket-denied,
+except for `irreversible` calls, which always need their own approval.
 Runtime memory supports replaces/similar rewrite and query deletion through the same projection
 surface. The runtime package now declares `loom-agent>=0.1.0` as a dependency.
 

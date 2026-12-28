@@ -74,6 +74,7 @@ class Memory:
         supersedes: str | None = None,
         claim_id: str | None = None,
     ) -> str:
+        self._require_write("write")
         if source not in {"explicit", "inferred", "external"}:
             raise ValueError("source must be explicit, inferred, or external")
         if not 0 <= confidence <= 1:
