@@ -124,6 +124,16 @@ def test_reloading_expired_pending_proposal_refunds_slot(tmp_path):
     assert DualBudget(1, 1, 1, 1, journal=journal).snapshot()["approvals"] == 0
 
 
+def test_completion_and_failure_require_executing_state(tmp_path):
+    store = ApprovalStore(Journal(tmp_path / "journal.jsonl"))
+    approval = store.create(make_plan())
+    store.approve(approval.approval_id, approval.plan_hash)
+    for status in ("completed", "failed"):
+        with pytest.raises(PermissionError, match="executing"):
+            store.transition(approval.approval_id, status)
+    assert store.show(approval.approval_id).status == "approved"
+
+
 def test_expire_cannot_rewrite_terminal_approval(tmp_path):
     store = ApprovalStore(Journal(tmp_path / "journal.jsonl"))
     rejected = store.create(make_plan())

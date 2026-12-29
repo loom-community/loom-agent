@@ -248,6 +248,8 @@ class ApprovalStore:
                 raise PermissionError("terminal approval cannot be replayed")
             if status == "executing" and approval.status != "approved":
                 raise PermissionError("approval must be approved before execution")
+            if status in {"completed", "failed"} and approval.status != "executing":
+                raise PermissionError("approval must be executing before completion")
             if approval.status == "paused" and status != "paused":
                 raise PermissionError("paused approval requires a new approval")
             self._set(approval, status)
