@@ -65,6 +65,16 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _dispatch(argv)
+    except (KeyError, PermissionError, ValueError, RuntimeError) as exc:
+        # One boundary for every command: a kernel refusal is a reported error,
+        # never a traceback, whichever entry point raised it.
+        print(f"error: {exc}")
+        return 1
+
+
+def _dispatch(argv: list[str] | None = None) -> int:
     command_parser = parser()
     args = command_parser.parse_args(argv)
     if args.command is None:
@@ -93,43 +103,35 @@ def main(argv: list[str] | None = None) -> int:
         from .scheduler import run_scheduler
         run_scheduler(app.config, app.journal)
     elif args.command == "plan":
-        try:
-            if args.plan_action == "propose":
-                approval = app.propose(args.goal, args.cost)
-                print(json.dumps(asdict(approval), ensure_ascii=False))
-            elif args.plan_action == "execute":
-                print(json.dumps(app.execute(args.approval_id), ensure_ascii=False))
-            elif args.plan_action == "show":
-                approval = app.approvals.show(args.approval_id)
-                if approval is None:
-                    print(json.dumps(None))
-                else:
-                    payload = asdict(approval)
-                    payload["outputs"] = app.outputs(args.approval_id)
-                    print(json.dumps(payload, ensure_ascii=False))
+        if args.plan_action == "propose":
+            approval = app.propose(args.goal, args.cost)
+            print(json.dumps(asdict(approval), ensure_ascii=False))
+        elif args.plan_action == "execute":
+            print(json.dumps(app.execute(args.approval_id), ensure_ascii=False))
+        elif args.plan_action == "show":
+            approval = app.approvals.show(args.approval_id)
+            if approval is None:
+                print(json.dumps(None))
             else:
-                command_parser.error("missing plan subcommand")
-        except (KeyError, PermissionError, ValueError, RuntimeError) as exc:
-            print(f"error: {exc}")
-            return 1
+                payload = asdict(approval)
+                payload["outputs"] = app.outputs(args.approval_id)
+                print(json.dumps(payload, ensure_ascii=False))
+        else:
+            command_parser.error("missing plan subcommand")
     elif args.command == "approvals":
-        try:
-            if args.approval_action == "list":
-                print(json.dumps([asdict(item) for item in app.approvals.list()], ensure_ascii=False))
-            elif args.approval_action == "show":
-                item = app.approvals.show(args.approval_id)
-                print(json.dumps(asdict(item) if item else None, ensure_ascii=False))
-            elif args.approval_action == "approve":
-                app.approvals.approve(args.approval_id, args.plan_hash)
-                print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
-            elif args.approval_action == "reject":
-                app.approvals.reject(args.approval_id)
-                print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
-            else:
-                command_parser.error("missing approvals subcommand")
-        except (KeyError, PermissionError, ValueError, RuntimeError) as exc:
-            print(f"error: {exc}")
-            return 1
+        if args.approval_action == "list":
+            print(json.dumps([asdict(item) for item in app.approvals.list()], ensure_ascii=False))
+        elif args.approval_action == "show":
+            item = app.approvals.show(args.approval_id)
+            print(json.dumps(asdict(item) if item else None, ensure_ascii=False))
+        elif args.approval_action == "approve":
+            app.approvals.approve(args.approval_id, args.plan_hash)
+            print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
+        elif args.approval_action == "reject":
+            app.approvals.reject(args.approval_id)
+            print(json.dumps(asdict(app.approvals.show(args.approval_id)), ensure_ascii=False))
+        else:
+            command_parser.error("missing approvals subcommand")
     elif args.command == "studio":
         from .studio import render_inbox
         print(render_inbox(app.approvals))

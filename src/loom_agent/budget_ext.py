@@ -70,6 +70,30 @@ class DualBudget:
                                                           "snapshot": self._state})
             return self.snapshot()
 
+    def release(self, *, money: float = 0.0, reach: int = 0, approvals: int = 0,
+                digest_items: int = 0) -> dict[str, float | int]:
+        raw = {"money": money, "reach": reach, "approvals": approvals,
+               "digest_items": digest_items}
+        if any(not self._finite_nonnegative(value) for value in raw.values()):
+            raise ValueError("budget releases must be finite and non-negative")
+        release = {"money": float(money), "reach": int(reach),
+                   "approvals": int(approvals), "digest_items": int(digest_items)}
+        with self._lock():
+            if self.journal is not None:
+                self._state = self._journal_state()
+            elif self._day != date.today().isoformat():
+                self._state = {key: 0.0 if key == "money" else 0 for key in self.limits}
+                self._day = date.today().isoformat()
+            projected = {key: self._state[key] - value for key, value in release.items()}
+            if any(value < 0 for value in projected.values()):
+                raise ValueError("budget release exceeds current reservation")
+            self._state = projected
+            if self.journal is not None:
+                self.journal.append("budget_released", {"date": date.today().isoformat(),
+                                                         "release": release,
+                                                         "snapshot": self._state})
+            return self.snapshot()
+
     def _journal_state(self) -> dict[str, float | int]:
         state = {key: 0.0 if key == "money" else 0 for key in self.limits}
         if self.journal is None:
@@ -77,11 +101,19 @@ class DualBudget:
         today = date.today().isoformat()
         for record in self.journal.records():
             payload = record.get("payload", {})
-            if record.get("kind") != "budget_reserved" or payload.get("date") != today:
+            if payload.get("date") != today:
                 continue
-            reservation = payload.get("reservation", {})
+            if record.get("kind") == "budget_reserved":
+                values = payload.get("reservation", {})
+                sign = 1
+            elif record.get("kind") == "budget_released":
+                values = payload.get("release", {})
+                sign = -1
+            else:
+                continue
             for key in state:
-                state[key] += float(reservation.get(key, 0)) if key == "money" else int(reservation.get(key, 0))
+                value = float(values.get(key, 0)) if key == "money" else int(values.get(key, 0))
+                state[key] += sign * value
         return state
 
     @staticmethod

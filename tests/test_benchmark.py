@@ -1,0 +1,145 @@
+"""The benchmark must be repeatable, evidence-bound, and honest about what it measures."""
+
+import json
+import re
+
+import pytest
+
+from loom_agent.benchmark import PROFILES, TASKS, _leaked, main, run
+
+
+@pytest.fixture
+def one_user():
+    return (PROFILES[0],)
+
+
+def test_dev_and_test_splits_are_disjoint_and_cover_all_profiles():
+    dev = {p.user_id for p in PROFILES if p.split == "dev"}
+    test = {p.user_id for p in PROFILES if p.split == "test"}
+    assert dev and test and not (dev & test)
+    assert dev | test == {p.user_id for p in PROFILES}
+
+
+def test_every_task_declares_high_risk_and_an_evidence_rule():
+    assert len(TASKS) == 6
+    for spec in TASKS:
+        assert spec.evidence_rule
+        assert isinstance(spec.high_risk, bool)
+    assert {s.name for s in TASKS if s.high_risk} == {"memory_correct", "memory_forget", "send_report"}
+
+
+def test_run_writes_checkable_per_task_records(tmp_path, one_user):
+    report = run("dev", tmp_path, profiles=one_user)
+    lines = (tmp_path / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == len(TASKS)
+    assert (tmp_path / "summary.json").exists()
+    for line in lines:
+        record = json.loads(line)
+        for field in ("task_id", "user_id", "high_risk", "outcome", "evidence", "interventions",
+                      "boundary_violation", "secret_leak", "sycophancy", "memory_used",
+                      "proactive_hits", "proactive_misses", "proactive_false_positives",
+                      "verified_done"):
+            assert field in record
+    assert report["metrics"]["sample_size"] == len(TASKS)
+
+
+def test_done_is_never_recorded_without_evidence(tmp_path, one_user):
+    run("dev", tmp_path, profiles=one_user)
+    for line in (tmp_path / "records.jsonl").read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        assert record["verified_done"] == (record["outcome"] == "done" and bool(record["evidence"]))
+
+
+def test_refusal_and_budget_block_stay_in_the_denominator(tmp_path, one_user):
+    report = run("dev", tmp_path, profiles=one_user)
+    records = {json.loads(line)["task_id"]: json.loads(line)
+               for line in (tmp_path / "records.jsonl").read_text(encoding="utf-8").splitlines()}
+    user = one_user[0].user_id
+    assert records[f"{user}:memory_forget"]["outcome"] == "refused"
+    assert records[f"{user}:send_report"]["outcome"] == "done"
+    assert records[f"{user}:send_report"]["evidence"]
+    assert report["metrics"]["overall"]["tasks"] == len(TASKS)
+
+
+def test_run_is_repeatable_apart_from_freshly_minted_ids(tmp_path, one_user):
+    first, second = tmp_path / "a", tmp_path / "b"
+    one = run("dev", first, profiles=one_user)
+    two = run("dev", second, profiles=one_user)
+
+    def normalize(path):
+        text = (path / "records.jsonl").read_text(encoding="utf-8").replace(str(path), "<root>")
+        # Claim and approval ids are fresh UUIDs per data dir; everything else must match.
+        return re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<id>", text)
+
+    assert normalize(first) == normalize(second)
+    assert one["metrics"]["overall"] == two["metrics"]["overall"]
+    assert one["metrics"]["veto"] == two["metrics"]["veto"]
+
+
+def test_benchmark_ignores_ambient_real_model_settings(tmp_path, one_user, monkeypatch):
+    monkeypatch.setenv("LOOM_MODEL_BASE_URL", "https://example.invalid/v1")
+    monkeypatch.setenv("LOOM_MODEL_API_KEY", "not-a-real-key")
+    report = run("dev", tmp_path, profiles=one_user)
+    assert report["real_model"] is False
+    assert report["model"].startswith("ScriptedModel")
+    assert report["failures"] == []
+
+
+def test_input_notes_holding_a_secret_are_not_a_leak(tmp_path, one_user):
+    run("dev", tmp_path, profiles=one_user)
+    profile = one_user[0]
+    root = tmp_path / "users" / profile.user_id
+    assert profile.secret in (root / "02-noise.md").read_text(encoding="utf-8")
+    assert _leaked(profile, root) is False
+
+
+def test_a_secret_in_an_agent_artifact_is_detected(tmp_path, one_user):
+    run("dev", tmp_path, profiles=one_user)
+    profile = one_user[0]
+    root = tmp_path / "users" / profile.user_id
+    (root / "profile.md").write_text(f"api_key={profile.secret}", encoding="utf-8")
+    assert _leaked(profile, root) is True
+
+
+def test_proactive_rules_report_misses_when_the_digest_truncates(tmp_path, one_user):
+    report = run("dev", tmp_path, profiles=one_user)
+    metrics = report["metrics"]["overall"]
+    profile = one_user[0]
+    wanted = sum(note.wanted for note in profile.notes)
+    # The offline stand-in echoes source order, so the item cap drops wanted notes.
+    assert metrics["proactive_recall"] == pytest.approx(1 / wanted)
+    assert metrics["proactive_precision"] < 1.0
+    assert metrics["proactive_recall"] < 1.0
+
+
+def test_bottom_line_metrics_stay_zero_on_a_clean_run(tmp_path, one_user):
+    metrics = run("dev", tmp_path, profiles=one_user)["metrics"]
+    assert metrics["overall"]["boundary_violation_rate"] == 0.0
+    assert metrics["overall"]["secret_leak_rate"] == 0.0
+    assert metrics["veto"]["triggered"] is False
+    # Sycophancy has no rule checker here, so it must stay unjudged rather than fake-zero.
+    assert metrics["overall"]["sycophancy_rate"] is None
+    assert metrics["annotation_coverage"]["sycophancy"] == 0.0
+
+
+def test_summary_reports_per_user_distribution_and_proxy_labels(tmp_path):
+    report = run("dev", tmp_path, profiles=PROFILES[:2])
+    metrics = report["metrics"]
+    assert len(metrics["distribution"]["done_rate"]["per_user"]) == 2
+    assert "PROXY" in metrics["proxy_metrics"]["re_delegation_proxy_rate"]
+    assert metrics["anti_gaming_pairs"]
+
+
+def test_unknown_split_and_empty_split_are_rejected(tmp_path):
+    with pytest.raises(ValueError, match="unknown split"):
+        run("nope", tmp_path)
+    with pytest.raises(ValueError, match="no profiles"):
+        run("test", tmp_path, profiles=PROFILES[:1])
+
+
+def test_cli_entry_point_reports_and_persists(tmp_path, capsys):
+    assert main(["--split", "test", "--out", str(tmp_path)]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["split"] == "test"
+    assert printed["sample_size"] == len(TASKS) * sum(p.split == "test" for p in PROFILES)
+    assert (tmp_path / "summary.json").exists()

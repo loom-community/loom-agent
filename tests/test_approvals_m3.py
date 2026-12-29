@@ -74,6 +74,26 @@ def test_plan_rejects_secrets_and_illegal_cost():
         PlanStep("x", "write", 1, {"nested": [{"api_key": "test"}]})
 
 
+def test_rejected_pending_proposal_refunds_slot_but_approved_still_counts(tmp_path):
+    journal = Journal(tmp_path / "journal.jsonl")
+    budget = DualBudget(1, 1, 1, 1, journal=journal)
+    store = ApprovalStore(journal, budget)
+    rejected = store.create(make_plan())
+    store.reject(rejected.approval_id)
+    assert budget.snapshot()["approvals"] == 0
+    with pytest.raises(PermissionError, match="terminal"):
+        store.reject(rejected.approval_id)
+    assert budget.snapshot()["approvals"] == 0
+    replacement = store.create(make_plan())
+    store.approve(replacement.approval_id, replacement.plan_hash)
+    assert budget.snapshot()["approvals"] == 1
+    store.transition(replacement.approval_id, "executing")
+    assert budget.snapshot()["approvals"] == 1
+    assert DualBudget(1, 1, 1, 1, journal=journal).snapshot()["approvals"] == 1
+    with pytest.raises(BudgetExceeded):
+        store.create(make_plan())
+
+
 def test_budget_stop_and_stale_store_cannot_replay(tmp_path):
     journal = Journal(tmp_path / "journal.jsonl")
     budget = DualBudget(1, 1, 1, 1)
