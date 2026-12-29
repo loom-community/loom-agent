@@ -94,6 +94,53 @@ def test_rejected_pending_proposal_refunds_slot_but_approved_still_counts(tmp_pa
         store.create(make_plan())
 
 
+def test_expired_pending_proposal_refunds_slot_and_replays_durably(tmp_path):
+    journal = Journal(tmp_path / "journal.jsonl")
+    budget = DualBudget(1, 1, 1, 1, journal=journal)
+    store = ApprovalStore(journal, budget)
+    approval = store.create(make_plan())
+    store.expire(approval.approval_id)
+    assert budget.snapshot()["approvals"] == 0
+    assert DualBudget(1, 1, 1, 1, journal=journal).snapshot()["approvals"] == 0
+    with pytest.raises(PermissionError, match="terminal"):
+        store.reject(approval.approval_id)
+    assert store.show(approval.approval_id).status == "expired"
+    replacement = store.create(make_plan())
+    assert replacement.status == "pending"
+
+
+def test_reloading_expired_pending_proposal_refunds_slot(tmp_path):
+    journal = Journal(tmp_path / "journal.jsonl")
+    budget = DualBudget(1, 1, 1, 1, journal=journal)
+    store = ApprovalStore(journal, budget)
+    approval = store.create(make_plan())
+    journal.append("approval_created", {"approval_id": approval.approval_id,
+                                         "plan_hash": approval.plan_hash,
+                                         "plan": approval.plan.as_dict(),
+                                         "expires_at": "2000-01-01T00:00:00+00:00"})
+    reloaded = ApprovalStore(journal, budget)
+    assert reloaded.show(approval.approval_id).status == "expired"
+    assert budget.snapshot()["approvals"] == 0
+    assert DualBudget(1, 1, 1, 1, journal=journal).snapshot()["approvals"] == 0
+
+
+def test_expire_cannot_rewrite_terminal_approval(tmp_path):
+    store = ApprovalStore(Journal(tmp_path / "journal.jsonl"))
+    rejected = store.create(make_plan())
+    store.reject(rejected.approval_id)
+    with pytest.raises(PermissionError, match="terminal"):
+        store.expire(rejected.approval_id)
+    assert store.show(rejected.approval_id).status == "rejected"
+
+    completed = store.create(make_plan())
+    store.approve(completed.approval_id, completed.plan_hash)
+    store.transition(completed.approval_id, "executing")
+    store.transition(completed.approval_id, "completed")
+    with pytest.raises(PermissionError, match="terminal"):
+        store.expire(completed.approval_id)
+    assert store.show(completed.approval_id).status == "completed"
+
+
 def test_budget_stop_and_stale_store_cannot_replay(tmp_path):
     journal = Journal(tmp_path / "journal.jsonl")
     budget = DualBudget(1, 1, 1, 1)

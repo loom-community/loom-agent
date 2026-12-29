@@ -17,7 +17,7 @@ from .journal import Journal, canonical
 _SECRET = re.compile(r"(?i)(api[_-]?key|access[_-]?token|password|secret|authorization)")
 _ALLOWED_STATUSES = {"pending", "approved", "rejected", "executing", "completed", "failed", "paused", "expired"}
 _EXECUTION_STATUSES = {"executing", "completed", "failed", "paused"}
-_TERMINAL_STATUSES = {"rejected", "completed", "failed"}
+_TERMINAL_STATUSES = {"rejected", "completed", "failed", "expired"}
 _EFFECTS = {"read", "propose", "write", "external", "irreversible"}
 
 
@@ -129,8 +129,6 @@ class ApprovalStore:
                 try:
                     approval = Approval(payload["approval_id"], payload["plan_hash"],
                                         Plan.from_dict(payload["plan"]), "pending", payload.get("expires_at", ""))
-                    if approval.expires_at and datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at):
-                        approval = Approval(approval.approval_id, approval.plan_hash, approval.plan, "expired", approval.expires_at)
                     self._approvals[approval.approval_id] = approval
                 except (KeyError, ValueError, TypeError):
                     continue
@@ -140,6 +138,11 @@ class ApprovalStore:
                     old = self._approvals[ident]
                     self._approvals[ident] = Approval(old.approval_id, old.plan_hash, old.plan,
                                                        payload["status"], old.expires_at)
+        for approval in list(self._approvals.values()):
+            if approval.status == "pending" and approval.expires_at and datetime.now(UTC) >= datetime.fromisoformat(approval.expires_at):
+                if self.budget is not None:
+                    self.budget.release(approvals=1)
+                self._set(approval, "expired")
 
     def _lock(self):
         locked = getattr(self.journal, "locked", None)
@@ -151,6 +154,8 @@ class ApprovalStore:
             self.journal.append("approval_expired_denied", {"approval_id": approval.approval_id,
                                                              "entry": entry})
             if approval.status != "expired":
+                if approval.status == "pending" and self.budget is not None:
+                    self.budget.release(approvals=1)
                 self._set(approval, "expired")
             raise PermissionError("approval expired")
 
@@ -198,6 +203,10 @@ class ApprovalStore:
     def expire(self, approval_id: str) -> None:
         with self._lock():
             approval = self._require(approval_id)
+            if approval.status in _TERMINAL_STATUSES:
+                raise PermissionError("approval is terminal")
+            if approval.status == "pending" and self.budget is not None:
+                self.budget.release(approvals=1)
             self._set(approval, "expired")
 
     def reject(self, approval_id: str) -> bool:
