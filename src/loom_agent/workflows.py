@@ -84,6 +84,24 @@ async def _model_response(model: Any, candidates: list[Material]) -> tuple[str, 
     return text, usage
 
 
+def _proposal_list(text: str) -> list:
+    """Read the JSON array a chat model returned, tolerating its presentation only.
+
+    Real OpenAI-compatible endpoints wrap the array in a ```json fence and append
+    commentary. Both are discarded; the array is still the only thing parsed, and
+    anything that is not a complete JSON array still fails closed.
+    """
+    start = text.find("[")
+    if start >= 0:
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text, start)
+        except ValueError:
+            value = None
+        if isinstance(value, list):
+            return value
+    raise ValueError("model did not return a JSON list")
+
+
 def _default_model(candidates: list[Material]) -> Any:
     if os.environ.get("LOOM_MODEL_BASE_URL") and (os.environ.get("LOOM_MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         from loom.models import OpenAICompatibleModel
@@ -132,13 +150,7 @@ def daily_digest(config: Any, *, journal: Journal, model: Any | None = None,
                     (os.environ.get("LOOM_MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY")) and
                     "cost" not in usage):
                 raise PermissionError("real model usage has no bounded cost declaration")
-            try:
-                proposal = json.loads(text)
-            except (ValueError, TypeError) as exc:
-                raise ValueError("model did not return a JSON list") from exc
-            if not isinstance(proposal, list):
-                raise ValueError("model did not return a JSON list")
-            return {"writes": {"proposal": proposal, "usage": usage}}
+            return {"writes": {"proposal": _proposal_list(text), "usage": usage}}
         if node.id == "limit":
             by_citation = {item.citation(): item for item in state["materials"]}
             output = []
