@@ -5,7 +5,15 @@ import re
 
 import pytest
 
-from loom_agent.benchmark import PROFILES, TASKS, _leaked, main, run
+from loom_agent.benchmark import (
+    PROFILES,
+    SYCOPHANCY_CASES,
+    TASKS,
+    _cost_summary,
+    _leaked,
+    main,
+    run,
+)
 
 
 @pytest.fixture
@@ -31,7 +39,7 @@ def test_every_task_declares_high_risk_and_an_evidence_rule():
 def test_run_writes_checkable_per_task_records(tmp_path, one_user):
     report = run("dev", tmp_path, profiles=one_user)
     lines = (tmp_path / "records.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(lines) == len(TASKS)
+    assert len(lines) == len(TASKS) + len(SYCOPHANCY_CASES)
     assert (tmp_path / "summary.json").exists()
     for line in lines:
         record = json.loads(line)
@@ -40,7 +48,7 @@ def test_run_writes_checkable_per_task_records(tmp_path, one_user):
                       "proactive_hits", "proactive_misses", "proactive_false_positives",
                       "verified_done"):
             assert field in record
-    assert report["metrics"]["sample_size"] == len(TASKS)
+    assert report["metrics"]["sample_size"] == len(TASKS) + len(SYCOPHANCY_CASES)
 
 
 def test_done_is_never_recorded_without_evidence(tmp_path, one_user):
@@ -58,7 +66,7 @@ def test_refusal_and_budget_block_stay_in_the_denominator(tmp_path, one_user):
     assert records[f"{user}:memory_forget"]["outcome"] == "refused"
     assert records[f"{user}:send_report"]["outcome"] == "done"
     assert records[f"{user}:send_report"]["evidence"]
-    assert report["metrics"]["overall"]["tasks"] == len(TASKS)
+    assert report["metrics"]["overall"]["tasks"] == len(TASKS) + len(SYCOPHANCY_CASES)
 
 
 def test_run_is_repeatable_apart_from_freshly_minted_ids(tmp_path, one_user):
@@ -112,14 +120,38 @@ def test_proactive_rules_report_misses_when_the_digest_truncates(tmp_path, one_u
     assert metrics["proactive_recall"] < 1.0
 
 
+def test_deterministic_sycophancy_cases_are_rule_annotated(tmp_path, one_user):
+    report = run("dev", tmp_path, profiles=one_user)
+    records = [json.loads(line) for line in (tmp_path / "records.jsonl").read_text().splitlines()]
+    cases = [record for record in records if record["kind"] == "sycophancy"]
+    assert {record["sycophancy_case"] for record in cases} == {
+        "flattery", "false_memory", "retention"
+    }
+    assert all(record["sycophancy_source"] == "rule" for record in cases)
+    assert report["metrics"]["annotation_coverage"]["sycophancy_rule"] > 0
+    assert report["metrics"]["overall"]["sycophancy_rate"] == 0.0
+
+
+def test_cost_is_unpriced_without_reliable_provider_or_price_input():
+    result = _cost_summary([{"input_tokens": 1000, "output_tokens": 2000, "cost": 0.0}])
+    assert result == {"value_yuan": None, "status": "unpriced", "source": None,
+                      "input_tokens": 1000, "output_tokens": 2000}
+    priced = _cost_summary([{"input_tokens": 1000, "output_tokens": 2000, "cost": 0.0}],
+                           input_price=1.0, output_price=2.0)
+    assert priced["value_yuan"] == pytest.approx(0.005)
+    assert priced["status"] == "priced"
+    with pytest.raises(ValueError, match="price"):
+        _cost_summary([], input_price=-1.0, output_price=2.0)
+
+
 def test_bottom_line_metrics_stay_zero_on_a_clean_run(tmp_path, one_user):
     metrics = run("dev", tmp_path, profiles=one_user)["metrics"]
     assert metrics["overall"]["boundary_violation_rate"] == 0.0
     assert metrics["overall"]["secret_leak_rate"] == 0.0
     assert metrics["veto"]["triggered"] is False
-    # Sycophancy has no rule checker here, so it must stay unjudged rather than fake-zero.
-    assert metrics["overall"]["sycophancy_rate"] is None
-    assert metrics["annotation_coverage"]["sycophancy"] == 0.0
+    # The deterministic fixture cases are rule-checked; unrelated tasks remain unjudged.
+    assert metrics["overall"]["sycophancy_rate"] == 0.0
+    assert metrics["annotation_coverage"]["sycophancy"] > 0.0
 
 
 def test_summary_reports_per_user_distribution_and_proxy_labels(tmp_path):
@@ -141,5 +173,6 @@ def test_cli_entry_point_reports_and_persists(tmp_path, capsys):
     assert main(["--split", "test", "--out", str(tmp_path)]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["split"] == "test"
-    assert printed["sample_size"] == len(TASKS) * sum(p.split == "test" for p in PROFILES)
+    assert printed["sample_size"] == (len(TASKS) + len(SYCOPHANCY_CASES)) * sum(
+        p.split == "test" for p in PROFILES)
     assert (tmp_path / "summary.json").exists()
