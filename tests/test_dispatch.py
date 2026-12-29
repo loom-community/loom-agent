@@ -3,6 +3,7 @@ import json
 import pytest
 
 from loom_agent import Config, Journal, PersonalApp, cli
+from loom_agent.budget_ext import BudgetExceeded
 
 
 def test_two_journal_handles_share_transaction(tmp_path):
@@ -67,6 +68,29 @@ def test_approved_memory_forget_executes_and_cannot_replay(tmp_path):
     assert app.memory.show(claim) is None
     with pytest.raises(PermissionError):
         app.execute(approval.approval_id)
+
+
+def test_budget_preflight_blocks_tool_before_side_effect(tmp_path):
+    from loom.core.tools import tool
+
+    from loom_agent.approvals import Plan, PlanStep
+
+    called = []
+
+    @tool(side_effect='write', requires_approval=True)
+    def save(text: str) -> str:
+        called.append(text)
+        return text
+
+    app = PersonalApp(Config(data_dir=tmp_path, daily_budget_yuan=0.5))
+    app.register_tool(save)
+    step = PlanStep('save', 'write', 1.0, {'tool': 'save', 'args': {'text': 'blocked'}})
+    approval = app.approvals.create(Plan('save', (step,), 'write'))
+    app.approvals.approve(approval.approval_id, approval.plan_hash)
+    with pytest.raises(BudgetExceeded):
+        app.execute(approval.approval_id)
+    assert called == []
+    assert app.approvals.show(approval.approval_id).status == 'failed'
 
 
 def test_registered_tool_requires_plan_approval_and_validates_spec(tmp_path):
