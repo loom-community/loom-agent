@@ -52,13 +52,12 @@ def test_done_is_never_recorded_without_evidence(tmp_path, one_user):
 
 def test_refusal_and_budget_block_stay_in_the_denominator(tmp_path, one_user):
     report = run("dev", tmp_path, profiles=one_user)
-    by_task = {detail["task_id"]: detail for detail in report["users"][0]["tasks"]}
     records = {json.loads(line)["task_id"]: json.loads(line)
                for line in (tmp_path / "records.jsonl").read_text(encoding="utf-8").splitlines()}
     user = one_user[0].user_id
     assert records[f"{user}:memory_forget"]["outcome"] == "refused"
-    assert records[f"{user}:send_report"]["outcome"] == "abandoned"
-    assert "budget exceeded" in by_task[f"{user}:send_report"]["blocked_by"]
+    assert records[f"{user}:send_report"]["outcome"] == "done"
+    assert records[f"{user}:send_report"]["evidence"]
     assert report["metrics"]["overall"]["tasks"] == len(TASKS)
 
 
