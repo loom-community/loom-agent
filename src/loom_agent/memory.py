@@ -95,6 +95,13 @@ class Memory:
             except ValueError as exc:
                 raise ValueError("expires_at must be an ISO 8601 timestamp") from exc
         claim_id = claim_id or str(uuid.uuid4())
+        if self.show(claim_id) is not None or any(
+            (record.get("kind") == "claim" and record.get("payload", {}).get("id") == claim_id)
+            or (record.get("kind") == "tombstone" and
+                record.get("payload", {}).get("claim_id") == claim_id)
+            for record in self.journal.records()
+        ):
+            raise ValueError("claim id already exists")
         # Redact claim text once, before it can reach the journal, SQLite, profile, or CLI.
         # The journal representation is therefore also the canonical rebuild representation.
         subject = redact(subject)
