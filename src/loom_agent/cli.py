@@ -161,9 +161,13 @@ def _dispatch(argv: list[str] | None = None) -> int:
             command_parser.error("claim not found")
         print(json.dumps(asdict(claim), ensure_ascii=False))
     elif args.command == "memory" and args.action == "correct":
+        if app.memory.show(args.id) is None:
+            raise KeyError(args.id)
         approval = app.propose_memory("correct", args.id, args.object)
         print(json.dumps(asdict(approval), ensure_ascii=False))
     elif args.command == "memory" and args.action == "confirm":
+        if app.memory.show(args.id) is None:
+            raise KeyError(args.id)
         approval = app.propose_memory("confirm", args.id)
         print(json.dumps(asdict(approval), ensure_ascii=False))
         print("Approval proposed; approve it before executing the memory change.")

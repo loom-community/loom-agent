@@ -45,6 +45,16 @@ def test_memory_proposal_at_approval_ceiling_refuses_like_plan(data_dir, capsys)
     assert capsys.readouterr().out.strip() == "OK"
 
 
+def test_memory_write_proposals_require_existing_claim(data_dir, capsys):
+    for args in (["memory", "correct", "missing", "coffee"], ["memory", "confirm", "missing"]):
+        assert cli.main(args) == 1
+        assert capsys.readouterr().out.strip() == "error: 'missing'"
+    records = Journal(data_dir / "journal.jsonl").records()
+    assert not any(record["kind"] == "approval_created" for record in records)
+    assert cli.main(["budget"]) == 0
+    assert json.loads(capsys.readouterr().out)["approvals"] == 0
+
+
 def test_memory_forget_unknown_claim_reports_error(data_dir, capsys):
     for args in (["memory", "forget", "missing"], ["memory", "forget", "missing", "--yes"]):
         assert cli.main(args) == 1
