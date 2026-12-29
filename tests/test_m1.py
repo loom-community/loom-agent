@@ -24,6 +24,17 @@ def test_config_roundtrip_and_invalid_fail_closed(tmp_path):
         Config.load(path)
 
 
+def test_duplicate_claim_id_does_not_append_unreplayable_journal_event(tmp_path):
+    memory, journal = ledger(tmp_path)
+    memory.add("user", "timezone", "UTC", claim_id="stable-id")
+    with pytest.raises(ValueError, match="claim id"):
+        memory.add("user", "timezone", "PST", claim_id="stable-id")
+    assert len([record for record in journal.records() if record["kind"] == "claim"]) == 1
+    memory.rebuild()
+    assert memory.show("stable-id").object == "UTC"
+    assert journal.verify()
+
+
 def test_journal_chain_detects_tampering_and_redacts_secrets(tmp_path):
     journal = Journal(tmp_path / "journal.jsonl")
     journal.append("event", {"text": "password=hunter2", "api_key": "sk-original"})
