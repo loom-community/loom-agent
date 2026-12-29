@@ -24,6 +24,12 @@ for the optional real-model path and are never placed in config, journal, or REA
 Runtime memory projected into the ledger keeps one subject per memory, so two different
 memories are never a contradiction of one fact, and an unverified inferred projection is
 recorded below the promotion confidence and stays quarantined.
+A quarantined claim leaves quarantine only through an explicit `confirm`, which is journaled,
+supersedes the active claim it contradicts, and refuses external claims. A claim may carry an
+`expires_at`; an expired claim leaves the listing and the profile while the ledger keeps its
+record. The profile is a bounded projection: when it reaches its budget the oldest active
+claims are archived in the ledger and marked in the file, and only a single claim larger than
+the whole budget is rejected.
 
 ## Budgets and emergency stop
 
@@ -32,6 +38,14 @@ digest items. Reservations are journaled atomically; exceeded resources are expl
 not silent failures. A file-backed `STOP` marker blocks write, external, and irreversible
 effects, including every memory write. Only an explicit `resume` removes the marker. Stop and
 blocked-action events are also journaled.
+
+## Erasure and memory writes
+
+A governed forget is irreversible on both layers: the kernel crypto-shreds its claim and the
+runtime store keeps only the fact of the deletion, with no restorable text, and drops the
+memory's vectors. Without the governance kernel the runtime deletion stays undoable, as the
+memory changes list promises. Clearing the runtime store is logged like every other change.
+After a conversation has read private data, a memory write asks for approval in every mode.
 
 ## License and nanoMuse boundary
 

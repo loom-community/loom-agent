@@ -110,6 +110,7 @@ class MemoryStore:
         self._postings: dict[str, set[str]] = {}
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS memories (
@@ -239,17 +240,26 @@ class MemoryStore:
         ).fetchall()
         return [self._row(r) for r in rows]
 
-    def forget(self, memory_id: str) -> bool:
+    def forget(self, memory_id: str, *, restorable: bool = True) -> bool:
         """Forget one memory by id, logged like every other change.
 
         The deletion goes into the same log the tidy-up writes, so what was
         forgotten shows in the memory changes and ``restore`` brings it back.
+        With ``restorable=False`` the log keeps only the fact of the deletion: the
+        kernel erases its copy for good, so a restorable copy here would split the
+        two erasure semantics.
         """
         item = self.get(memory_id)
         if item is None:
             return False
         self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
-        self._log("forget", [item], None, "")
+        self.drop_vectors([item.id])
+        self._log(
+            "forget",
+            [item] if restorable else [],
+            None,
+            "" if restorable else f"irreversible forget of {item.id}",
+        )
         self._conn.commit()
         return True
 
@@ -268,22 +278,33 @@ class MemoryStore:
         ).fetchall()
         return [self._row(r) for r in rows]
 
-    def forget_matching(self, query: str) -> int:
+    def forget_matching(self, query: str, *, restorable: bool = True) -> int:
         """Forget every memory whose text contains ``query`` (literally, case-insensitive).
 
         An empty query forgets nothing: ``clear`` is the explicit way to drop everything.
         The deletion is logged as one change, so ``restore`` brings the memories back.
+        ``restorable=False`` keeps the deletion entry without the text, as in ``forget``.
         """
         items = self.matching(query)
         if not items:
             return 0
         self._conn.executemany("DELETE FROM memories WHERE id = ?", [(m.id,) for m in items])
-        self._log("forget", items, None, f"matched {query!r}")
+        self.drop_vectors([m.id for m in items])
+        self._log(
+            "forget",
+            items if restorable else [],
+            None,
+            f"matched {query!r}" if restorable else f"irreversible forget of {len(items)} memories",
+        )
         self._conn.commit()
         return len(items)
 
     def clear(self) -> int:
+        items = self.all(limit=None, include_approval_feedback=True)
         cur = self._conn.execute("DELETE FROM memories")
+        self.drop_vectors([m.id for m in items])
+        if items:
+            self._log("clear", items, None, "")
         self._conn.commit()
         return cur.rowcount
 

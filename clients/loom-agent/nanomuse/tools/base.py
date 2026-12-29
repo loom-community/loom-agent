@@ -31,6 +31,9 @@ class CallAssessment(BaseModel):
 
     risk: RiskLevel = RiskLevel.SAFE
     reads_private_data: bool = False
+    # The call writes long-term memory, which shapes every later turn: after private
+    # data has been read, taint tracking escalates it to an approval.
+    writes_memory: bool = False
     egress: bool = False
     # Network destination (hostname) if known, e.g. "example.com". ``None`` with
     # ``egress=True`` means "unknown destination" (shell, python...).

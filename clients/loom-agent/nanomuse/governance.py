@@ -157,6 +157,12 @@ class GovernanceBridge:
                                                     "status": claim.status if claim else "unknown"})
         return claim
 
+    def memory_confirm(self, memory_id: str) -> str:
+        claim_id = self._map_runtime_id(memory_id) or memory_id
+        confirmed = self.memory.confirm(claim_id)
+        self.journal.append("memory_confirm", {"claim_id": confirmed, "runtime_id": memory_id})
+        return confirmed
+
     def memory_forget(self, claim_id: str) -> None:
         self.switch.require(Effect.irreversible)
         for record in self.journal.records():

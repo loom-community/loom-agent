@@ -10,6 +10,8 @@ every decision and can only escalate it to ASK):
 5. taint tracking: after private data has been read, network egress to a
    destination that is not on ``egress_allowlist`` requires approval,
    whatever step 1–4 said and whatever the mode.
+   A long-term memory write is escalated the same way: what is remembered
+   shapes every later turn, so quoted material cannot quietly become a fact.
 """
 
 from __future__ import annotations
@@ -143,6 +145,13 @@ class Policy:
             reasons.append(
                 f"private data was read earlier in this conversation and '{tool}' can send data to "
                 f"{target}, which is not on sentinel.egress_allowlist"
+            )
+        elif s.taint_tracking and tainted and assessment.writes_memory:
+            decision = Decision.ASK
+            tainted_ask = True
+            reasons.append(
+                f"private or quoted data was read earlier in this conversation and '{tool}' "
+                "writes long-term memory, which shapes every later turn"
             )
 
         # 6. a call that looks dangerous (``rm -rf``, ``curl | sh``, code that reads the

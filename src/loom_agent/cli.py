@@ -29,6 +29,8 @@ def parser() -> argparse.ArgumentParser:
     forget = actions.add_parser("forget")
     forget.add_argument("id")
     forget.add_argument("--yes", action="store_true")
+    confirm = actions.add_parser("confirm")
+    confirm.add_argument("id")
     journal = commands.add_parser("journal")
     journal.add_argument("action", choices=["verify", "show"])
     journal.add_argument("seq", type=int, nargs="?")
@@ -159,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "memory" and args.action == "correct":
         approval = app.propose_memory("correct", args.id, args.object)
         print(json.dumps(asdict(approval), ensure_ascii=False))
+    elif args.command == "memory" and args.action == "confirm":
+        approval = app.propose_memory("confirm", args.id)
+        print(json.dumps(asdict(approval), ensure_ascii=False))
+        print("Approval proposed; approve it before executing the memory change.")
     elif args.command == "memory" and args.action == "forget":
         closure = app.memory.preview_forget(args.id)
         print(json.dumps(closure, ensure_ascii=False))

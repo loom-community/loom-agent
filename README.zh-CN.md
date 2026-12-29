@@ -165,6 +165,8 @@ SQLite 账本、hash 链式 JSONL journal、配置与生成的 `profile.md` 都�
 `memory forget ID` 先预览闭包；`--yes` 生成不可逆删除计划，仍需显式审批与执行。M1 对 journal
 中的 claim 内容采用不可逆擦除：写入不透明 tombstone digest 并重新链式连接。`budget` 报告当天
 计数与硬限额。
+`memory confirm ID` 生成晋升隔离 claim 的审批计划：它会取代与之矛盾的活跃 claim，并拒绝外部
+材料。claim 可以带过期时间；`profile.md` 达到预算后，最旧的活跃 claim 会归档在账本中。
 
 导出与信任报告是只读库调用：`loom_agent.export.bundle` / `bundle_json` 返回脱敏快照（claims、
 审批回执、预算计数、kill switch 状态），`loom_agent.trust_report.report` 返回 journal 链有效性、
