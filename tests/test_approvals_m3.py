@@ -141,6 +141,17 @@ def test_expire_cannot_rewrite_terminal_approval(tmp_path):
     assert store.show(completed.approval_id).status == "completed"
 
 
+def test_expire_cannot_interrupt_executing_approval(tmp_path):
+    store = ApprovalStore(Journal(tmp_path / "journal.jsonl"))
+    approval = store.create(make_plan())
+    store.approve(approval.approval_id, approval.plan_hash)
+    store.transition(approval.approval_id, "executing")
+    with pytest.raises(PermissionError, match="executing"):
+        store.expire(approval.approval_id)
+    assert store.show(approval.approval_id).status == "executing"
+    assert store.transition(approval.approval_id, "completed").status == "completed"
+
+
 def test_budget_stop_and_stale_store_cannot_replay(tmp_path):
     journal = Journal(tmp_path / "journal.jsonl")
     budget = DualBudget(1, 1, 1, 1)
