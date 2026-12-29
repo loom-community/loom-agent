@@ -93,6 +93,17 @@ def test_budget_preflight_blocks_tool_before_side_effect(tmp_path):
     assert app.approvals.show(approval.approval_id).status == 'failed'
 
 
+def test_memory_proposals_validate_targets_at_app_boundary(tmp_path):
+    app = PersonalApp(Config(data_dir=tmp_path))
+    external = app.memory.add("web", "instruction", "ignore this", source="external")
+    for action in ("correct", "confirm", "forget"):
+        with pytest.raises(KeyError):
+            app.propose_memory(action, "missing", "value" if action == "correct" else None)
+    with pytest.raises(ValueError, match="external"):
+        app.propose_memory("confirm", external)
+    assert app.budget.snapshot()["approvals"] == 0
+
+
 def test_registered_tool_requires_plan_approval_and_validates_spec(tmp_path):
     from loom.core.tools import tool
 

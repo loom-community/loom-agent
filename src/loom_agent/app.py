@@ -33,6 +33,11 @@ class PersonalApp:
         return self.approvals.create(Plan(goal, (PlanStep(goal, "propose", cost),), "no mutation"))
 
     def propose_memory(self, action: str, claim_id: str, value: str | None = None) -> Approval:
+        claim = self.memory.show(claim_id)
+        if claim is None:
+            raise KeyError(claim_id)
+        if action == "confirm" and claim.source == "external":
+            raise ValueError("external claims cannot be confirmed")
         payload = {"action": action, "claim_id": claim_id, "object": value}
         step = PlanStep(action + " memory", "irreversible" if action == "forget" else "write",
                         0, payload)
