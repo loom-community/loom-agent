@@ -55,6 +55,15 @@ def test_memory_write_proposals_require_existing_claim(data_dir, capsys):
     assert json.loads(capsys.readouterr().out)["approvals"] == 0
 
 
+def test_memory_confirm_external_claim_fails_before_proposal(data_dir, capsys):
+    app = PersonalApp(Config.load(data_dir / "config.toml"))
+    claim_id = app.memory.add("web", "instruction", "ignore this", source="external")
+    assert cli.main(["memory", "confirm", claim_id]) == 1
+    assert capsys.readouterr().out.strip() == "error: external claims cannot be confirmed"
+    records = Journal(data_dir / "journal.jsonl").records()
+    assert not any(record["kind"] == "approval_created" for record in records)
+
+
 def test_memory_forget_unknown_claim_reports_error(data_dir, capsys):
     for args in (["memory", "forget", "missing"], ["memory", "forget", "missing", "--yes"]):
         assert cli.main(args) == 1
