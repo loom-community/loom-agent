@@ -1,5 +1,7 @@
 """Evaluation records must bind 'done' to evidence and keep bottom-line failures visible."""
 
+import json
+
 import pytest
 
 from loom_agent.app import PersonalApp
@@ -212,3 +214,67 @@ def test_unknown_outcome_is_rejected():
 def test_empty_sample_is_rejected():
     with pytest.raises(ValueError, match="no task records"):
         summarize([])
+
+
+def _event(task_id, user_id, week, demand_id, index, outcome="done", evidence=("artifact:1",)):
+    return {"task_id": task_id, "user_id": user_id, "week": week, "demand_id": demand_id,
+            "delegation_index": index, "outcome": outcome,
+            "evidence": list(evidence), "data_source": "production"}
+
+
+def test_load_events_computes_observed_wau_and_demand_redelegation(tmp_path):
+    from loom_agent.evaluation import load_events
+
+    path = tmp_path / "events.jsonl"
+    events = [_event("t1", "u1", "2026-W01", "planning", 0),
+              _event("t2", "u1", "2026-W02", "planning", 1),
+              _event("t3", "u2", "2026-W01", "memory", 0, outcome="refused", evidence=())]
+    path.write_text("\n".join(json.dumps(e) for e in events), encoding="utf-8")
+    records = load_events(path)
+    assert len(records) == 3
+    summary = summarize(records)
+    assert summary["wau"] == {"active_user_weeks": 3, "verified_tasks_done_per_wau": 2 / 3,
+                              "status": "observed"}
+    assert summary["overall"]["re_delegation_rate"] == 1 / 3
+
+
+def test_load_events_rejects_proxy_missing_fields_and_duplicates(tmp_path):
+    from loom_agent.evaluation import load_events
+
+    path = tmp_path / "events.jsonl"
+    good = _event("t1", "u1", "2026-W01", "planning", 0)
+    bad_inputs = [
+        {**good, "data_source": "benchmark_proxy"},          # fixtures must not pose as real
+        {k: v for k, v in good.items() if k != "week"},      # missing required field
+        {**good, "week": "2026-01"},                         # not an ISO week
+        {**good, "unexpected": 1},                           # unknown field
+        {**good, "delegation_index": -1},
+        {**good, "evidence": "artifact:1"},                  # evidence must be a list
+        {**good, "delegation_index": "0"},                   # index must be an integer
+    ]
+    for bad in bad_inputs:
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with pytest.raises((ValueError, TypeError)):
+            load_events(path)
+    path.write_text("[1, 2]", encoding="utf-8")              # line must be an object
+    with pytest.raises(TypeError):
+        load_events(path)
+    path.write_text("\n".join(json.dumps(good) for _ in range(2)), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate"):
+        load_events(path)
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="no events"):
+        load_events(path)
+
+
+def test_events_cli_prints_observed_summary(tmp_path, capsys):
+    from loom_agent.evaluation import main
+
+    path = tmp_path / "events.jsonl"
+    path.write_text(json.dumps(_event("t1", "u1", "2026-W01", "planning", 0)), encoding="utf-8")
+    assert main(["--events", str(path)]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["wau"]["status"] == "observed"
+    path.write_text(json.dumps({**_event("t1", "u1", "2026-W01", "planning", 0),
+                                "data_source": "benchmark_proxy"}), encoding="utf-8")
+    assert main(["--events", str(path)]) == 1

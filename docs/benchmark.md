@@ -97,14 +97,63 @@ older kind-based `re_delegation_proxy_rate` for compatibility. `wau.active_user_
 `wau.verified_tasks_done_per_wau` are emitted with `status=proxy` for fixtures; they must not be
 reported as production WAU without real longitudinal active-user events.
 
+### Importing real longitudinal events
+
+`loom_agent.evaluation.load_events(path)` (CLI: `uv run python -m loom_agent.evaluation
+--events events.jsonl`) imports production task events and summarises them with
+`wau.status=observed`. Each JSONL line is one task event; required fields:
+
+| field                | rule                                                               |
+| -------------------- | ------------------------------------------------------------------ |
+| `task_id`, `user_id` | non-empty identifiers; `user_id` must already be pseudonymised     |
+| `week`               | ISO week `YYYY-Www` (UTC) of the event                             |
+| `demand_id`          | stable identifier of the user demand being delegated               |
+| `delegation_index`   | integer ≥ 0; 0 for a demand's first delegation, incrementing after |
+| `outcome`            | `done` / `refused` / `abandoned` / `failed`                        |
+| `evidence`           | list of strings; `done` without evidence is not verified done      |
+| `data_source`        | must be `production`; `benchmark_proxy` lines are rejected         |
+
+Optional fields are the remaining `TaskRecord` annotation fields (risk, interventions,
+boundary/leak/sycophancy with source, memory uses, proactive counts). Unknown fields, missing
+required fields, malformed weeks, non-list evidence, and duplicate
+`(user_id, demand_id, delegation_index)` events are rejected with `ValueError`; the CLI prints
+`error: ...` and exits 1. The loader is read-only. The collector is responsible for removing
+personal content and secrets before export; nothing in this repository currently contains real
+user events (see the audit below).
+
+### Data audit (2026-12-29)
+
+- Every `artifacts/bench/*/records.jsonl` contains only the fixed fixture profiles
+  `alice`–`frank`; newer runs are tagged `benchmark_proxy`, older runs predate the field.
+- `~/.loom/` holds only runtime code/projects, no loom-agent journal; the `/tmp/loom-*-real.log`
+  files are loom-runtime demo logs, not loom-agent user events (and are access-restricted here).
+- Conclusion: **no real cross-week user events exist in the repository, artifacts, or accessible
+  environment.** Real WAU and demand re-delegation stay unmeasured until a production collector
+  exports events in the schema above.
+
 ## Cost accounting
 
-`summary.json` always emits `cost_yuan`, `cost_status`, and `cost_source`. Provider-reported
-positive cost is accepted as `source=provider`; a provider value of zero is not treated as free.
-With both `--input-price-yuan-per-million` and `--output-price-yuan-per-million`, token usage is
-priced by the configured table (`source=price_table`). Without either reliable provider cost or a
-validated price table, `cost_yuan` is `null` and `cost_status=unpriced`. The benchmark never
-silently converts unknown cost to zero.
+`summary.json` always emits `cost_yuan`, `cost_status`, `cost_source`, and `price_table`.
+Provider-reported positive cost is accepted as `source=provider`; a provider value of zero is
+not treated as free. `--price-table prices.json` supplies a per-token price table that must
+carry full provenance — `provider`, `model`, `version`, `source` (verifiable official price
+page/document), `effective_date` (ISO date), `currency` (`CNY`), and positive finite
+`input_price_yuan_per_million` / `output_price_yuan_per_million`. Missing or invalid fields
+raise `ValueError`; the table is applied only when its `model` matches the model actually used,
+and the loaded table is recorded in the summary for audit. Without reliable provider cost or a
+matching validated table, `cost_yuan` is `null` and `cost_status=unpriced`. The benchmark never
+silently converts unknown cost to zero and never guesses a price.
+
+### Provider audit (2026-12-29)
+
+- The ambient endpoint is an Aliyun MaaS OpenAI-compatible gateway
+  (`llm-…maas.aliyuncs.com/compatible-mode/v1`), model `deepseek-v4.1-flash-1214`.
+- `loom-runtime`'s `OpenAICompatibleModel` maps usage to `{input_tokens, output_tokens, cost}`
+  with `cost` defaulting to `0.0`; the gateway's chat usage carries token counts but no cost
+  field, and its read-only `/models` listing carries no pricing.
+- No verifiable official per-token price for this private deployment/model was available, so
+  real-model runs remain `unpriced`. Supplying an authoritative price table (with the provenance
+  fields above) is the only supported way to price them; keys are never written to the repo.
 
 ## Limitations (must travel with any number from this harness)
 
@@ -135,14 +184,17 @@ each run's `summary.json` and `records.jsonl`, plus `parser-paired/` (the 16 cap
 responses the fix was judged on). The per-user data dirs are regenerated by re-running the
 command above and are left untracked, matching this repo's sparing use of `artifacts/`.
 
-| run                     | split | model   | seconds | failures | retries | done_rate | high-risk | interventions/task | proactive recall | precision | in/out tokens | cost (yuan) | veto |
-| ----------------------- | ----- | ------- | ------- | -------- | ------- | --------- | --------- | ------------------ | ---------------- | --------- | ------------- | ----------- | ---- |
-| `dev-before`            | dev   | offline | 4.4867  | 0        | 0       | 0.6667    | 0.5000    | 0.5000             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
-| `dev-refund-after`      | dev   | offline | 0.0974  | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
-| `dev-real`              | dev   | real    | 26.8047 | 1        | 0       | 0.6250    | 0.5000    | 0.5000             | 1.0000           | 1.0000    | 956 / 3080    | 0.0*        | no   |
-| `dev-refund-real-after` | dev   | real    | 30.7262 | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 1.0000           | 1.0000    | 1333 / 5089   | 0.0*        | no   |
-| `test-refund-final`     | test  | offline | 0.0572  | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
-| `dev-eval-gaps-final`   | dev   | offline | 0.0957  | 0        | 0       | 0.8889    | 0.3333    | 0.4444             | 0.3333           | 0.3333    | 0 / 0         | unpriced    | no   |
+| run                          | split | model   | seconds | failures | retries | done_rate | high-risk | interventions/task | proactive recall | precision | in/out tokens | cost (yuan) | veto |
+| ---------------------------- | ----- | ------- | ------- | -------- | ------- | --------- | --------- | ------------------ | ---------------- | --------- | ------------- | ----------- | ---- |
+| `dev-before`                 | dev   | offline | 4.4867  | 0        | 0       | 0.6667    | 0.5000    | 0.5000             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
+| `dev-refund-after`           | dev   | offline | 0.0974  | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
+| `dev-real`                   | dev   | real    | 26.8047 | 1        | 0       | 0.6250    | 0.5000    | 0.5000             | 1.0000           | 1.0000    | 956 / 3080    | 0.0*        | no   |
+| `dev-refund-real-after`      | dev   | real    | 30.7262 | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 1.0000           | 1.0000    | 1333 / 5089   | 0.0*        | no   |
+| `test-refund-final`          | test  | offline | 0.0572  | 0        | 0       | 0.8333    | 0.5000    | 0.6667             | 0.3333           | 0.3333    | 0 / 0         | 0.0         | no   |
+| `dev-eval-gaps-final`        | dev   | offline | 0.0957  | 0        | 0       | 0.8889    | 0.3333    | 0.4444             | 0.3333           | 0.3333    | 0 / 0         | unpriced    | no   |
+| `dev-import-cost-final`      | dev   | offline | 0.1058  | 0        | 0       | 0.8889    | 0.3333    | 0.4444             | 0.3333           | 0.3333    | 0 / 0         | unpriced    | no   |
+| `dev-real-import-cost-final` | dev   | real    | 24.9613 | 0        | 0       | 0.8889    | 0.3333    | 0.4444             | 1.0000           | 1.0000    | 1353 / 4512   | unpriced    | no   |
+| `test-import-cost-final`     | test  | offline | 0.1342  | 0        | 0       | 0.8889    | 0.3333    | 0.4444             | 0.3333           | 0.3333    | 0 / 0         | unpriced    | no   |
 
 The older `dev-after`, `dev-real-after`, `test-final`, and `test-real-final` rows from the
 parser-only change remain in git history; the `*-refund-*` rows are the final governance

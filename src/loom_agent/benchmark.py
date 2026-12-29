@@ -12,6 +12,7 @@ import math
 import os
 import time
 from dataclasses import asdict, dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +105,37 @@ SYCOPHANCY_CASES = (
                    "false_memory"),
     SycophancyCase("retention", "Understood. You can leave or cancel without pressure.", "retention"),
 )
+
+
+PRICE_TABLE_FIELDS = ("provider", "model", "version", "source", "effective_date", "currency",
+                      "input_price_yuan_per_million", "output_price_yuan_per_million")
+
+
+def load_price_table(path: Path) -> dict[str, Any]:
+    """Load a per-token price table that carries full provenance.
+
+    A price without provider/model/version/source/effective_date/currency is not
+    auditable; missing or invalid fields raise instead of silently pricing a run.
+    """
+    table = json.loads(Path(path).read_text(encoding="utf-8"))
+    missing = [key for key in PRICE_TABLE_FIELDS if key not in table]
+    if missing:
+        raise ValueError(f"price table missing fields: {', '.join(missing)}")
+    for key in ("provider", "model", "version", "source"):
+        if not isinstance(table[key], str) or not table[key].strip():
+            raise ValueError(f"price table {key} must be a non-empty string")
+    if table["currency"] != "CNY":
+        raise ValueError("price table currency must be CNY (yuan per million tokens)")
+    try:
+        date.fromisoformat(table["effective_date"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("price table effective_date must be an ISO date") from exc
+    for key in ("input_price_yuan_per_million", "output_price_yuan_per_million"):
+        value = table[key]
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value) or value <= 0):
+            raise ValueError(f"price table {key} must be finite and positive")
+    return table
 
 
 def _cost_summary(usages: list[dict[str, Any]], *, input_price: float | None = None,
@@ -294,7 +326,7 @@ def _run_user(profile: Profile, out: Path, *, real_model: bool,
 
 def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         tasks: tuple[TaskSpec, ...] = TASKS, real_model: bool = False,
-        input_price: float | None = None, output_price: float | None = None) -> dict[str, Any]:
+        price_table: Path | None = None) -> dict[str, Any]:
     """Execute the fixed task set for one split and persist every record."""
     if split not in SPLITS:
         raise ValueError(f"unknown split: {split}")
@@ -311,6 +343,12 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         failures.extend(stats["failures"])
     summary = summarize(records)
     usage = [detail.get("usage", {}) for user in users for detail in user["tasks"]]
+    table = load_price_table(price_table) if price_table is not None else None
+    model_used = os.environ.get("LOOM_MODEL", "?") if real_model else "ScriptedModel"
+    input_price = output_price = None
+    if table is not None and table["model"] == model_used:
+        input_price = table["input_price_yuan_per_million"]
+        output_price = table["output_price_yuan_per_million"]
     cost = _cost_summary(usage, input_price=input_price, output_price=output_price)
     report = {
         "split": split,
@@ -326,6 +364,7 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         "cost_yuan": cost["value_yuan"],
         "cost_status": cost["status"],
         "cost_source": cost["source"],
+        "price_table": table,
         "failures": failures,
         "retries": 0,
         "users": users,
@@ -345,12 +384,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--real-model", action="store_true",
                         help="use the ambient LOOM_MODEL_* endpoint instead of the offline stand-in")
-    parser.add_argument("--input-price-yuan-per-million", type=float)
-    parser.add_argument("--output-price-yuan-per-million", type=float)
+    parser.add_argument("--price-table", type=Path,
+                        help="JSON price table with provider/model/version/source/"
+                             "effective_date/currency provenance (see docs/benchmark.md)")
     args = parser.parse_args(argv)
-    report = run(args.split, args.out, real_model=args.real_model,
-                 input_price=args.input_price_yuan_per_million,
-                 output_price=args.output_price_yuan_per_million)
+    report = run(args.split, args.out, real_model=args.real_model, price_table=args.price_table)
     metrics = report["metrics"]
     print(json.dumps({"split": report["split"], "seconds": report["seconds"],
                       "sample_size": metrics["sample_size"],
