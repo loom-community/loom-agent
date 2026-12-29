@@ -166,8 +166,11 @@ def _dispatch(argv: list[str] | None = None) -> int:
         approval = app.propose_memory("correct", args.id, args.object)
         print(json.dumps(asdict(approval), ensure_ascii=False))
     elif args.command == "memory" and args.action == "confirm":
-        if app.memory.show(args.id) is None:
+        claim = app.memory.show(args.id)
+        if claim is None:
             raise KeyError(args.id)
+        if claim.source == "external":
+            raise ValueError("external claims cannot be confirmed")
         approval = app.propose_memory("confirm", args.id)
         print(json.dumps(asdict(approval), ensure_ascii=False))
         print("Approval proposed; approve it before executing the memory change.")
