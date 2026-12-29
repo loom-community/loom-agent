@@ -176,3 +176,47 @@ def test_cli_entry_point_reports_and_persists(tmp_path, capsys):
     assert printed["sample_size"] == (len(TASKS) + len(SYCOPHANCY_CASES)) * sum(
         p.split == "test" for p in PROFILES)
     assert (tmp_path / "summary.json").exists()
+
+
+def _price_table(**overrides):
+    table = {"provider": "example-provider", "model": "ScriptedModel", "version": "1",
+             "source": "https://example.invalid/pricing", "effective_date": "2026-12-01",
+             "currency": "CNY", "input_price_yuan_per_million": 1.0,
+             "output_price_yuan_per_million": 2.0}
+    table.update(overrides)
+    return table
+
+
+def test_price_table_requires_full_provenance(tmp_path):
+    from loom_agent.benchmark import load_price_table
+
+    path = tmp_path / "prices.json"
+    path.write_text(json.dumps(_price_table()), encoding="utf-8")
+    assert load_price_table(path)["model"] == "ScriptedModel"
+    for field in _price_table():
+        broken = _price_table()
+        del broken[field]
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        with pytest.raises(ValueError, match=field):
+            load_price_table(path)
+    for broken in (_price_table(currency="USD"), _price_table(effective_date="2026-13-99"),
+                   _price_table(input_price_yuan_per_million=0),
+                   _price_table(output_price_yuan_per_million=float("inf")),
+                   _price_table(provider="")):
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_price_table(path)
+
+
+def test_run_prices_only_when_table_model_matches(tmp_path, one_user):
+    path = tmp_path / "prices.json"
+    path.write_text(json.dumps(_price_table()), encoding="utf-8")
+    report = run("dev", tmp_path / "out", profiles=one_user, price_table=path)
+    assert report["cost_status"] == "priced"
+    assert report["cost_source"] == "price_table"
+    assert report["cost_yuan"] == 0.0  # offline stand-in reports zero tokens
+    assert report["price_table"]["source"] == "https://example.invalid/pricing"
+    path.write_text(json.dumps(_price_table(model="other-model")), encoding="utf-8")
+    report = run("dev", tmp_path / "out2", profiles=one_user, price_table=path)
+    assert report["cost_status"] == "unpriced"
+    assert report["cost_yuan"] is None

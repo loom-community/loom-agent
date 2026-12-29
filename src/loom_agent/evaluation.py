@@ -9,8 +9,10 @@ as an auxiliary signal only, never as ground truth.
 """
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 from statistics import median
 from typing import Any
 
@@ -275,3 +277,74 @@ def as_dict(record: TaskRecord) -> dict[str, Any]:
     payload = asdict(record)
     payload["verified_done"] = record.verified_done
     return payload
+
+
+_EVENT_REQUIRED = ("task_id", "user_id", "week", "demand_id", "delegation_index",
+                   "outcome", "evidence", "data_source")
+_WEEK = re.compile(r"\d{4}-W(0[1-9]|[1-4][0-9]|5[0-3])")
+
+
+def load_events(path: Path) -> list[TaskRecord]:
+    """Import production task events (JSONL) with strict schema validation.
+
+    Only ``data_source="production"`` events are accepted, so benchmark fixtures can
+    never be summarised as real longitudinal data. The collector must pseudonymise
+    user ids and strip personal content before export; this loader only reads.
+    """
+    allowed = {field.name for field in fields(TaskRecord)}
+    records: list[TaskRecord] = []
+    seen: set[tuple[str, str, int]] = set()
+    for lineno, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        data = json.loads(line)
+        if not isinstance(data, dict):
+            raise TypeError(f"event line {lineno}: must be a JSON object")
+        missing = [key for key in _EVENT_REQUIRED if key not in data]
+        if missing:
+            raise ValueError(f"event line {lineno}: missing fields: {', '.join(missing)}")
+        unknown = set(data) - allowed
+        if unknown:
+            raise ValueError(f"event line {lineno}: unknown fields: {', '.join(sorted(unknown))}")
+        if data["data_source"] != "production":
+            raise ValueError(f"event line {lineno}: data_source must be production")
+        if not isinstance(data["week"], str) or not _WEEK.fullmatch(data["week"]):
+            raise ValueError(f"event line {lineno}: week must be an ISO week like 2026-W01")
+        if not isinstance(data["evidence"], list) or not all(
+                isinstance(item, str) for item in data["evidence"]):
+            raise ValueError(f"event line {lineno}: evidence must be a list of strings")
+        index = data["delegation_index"]
+        if not isinstance(index, int) or isinstance(index, bool):
+            raise TypeError(f"event line {lineno}: delegation_index must be an integer")
+        key = (data["user_id"], data["demand_id"], index)
+        if key in seen:
+            raise ValueError(f"event line {lineno}: duplicate delegation event {key}")
+        seen.add(key)
+        data["evidence"] = tuple(data["evidence"])
+        if "memory_used" in data:
+            data["memory_used"] = tuple(MemoryUse(**use) for use in data["memory_used"])
+        records.append(TaskRecord(**data))
+    if not records:
+        raise ValueError("no events to import")
+    return records
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Summarise imported production events: python -m loom_agent.evaluation --events FILE."""
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="loom-agent-eval")
+    parser.add_argument("--events", type=Path, required=True,
+                        help="JSONL of production task events (see docs/benchmark.md)")
+    args = parser.parse_args(argv)
+    try:
+        summary = summarize(load_events(args.events))
+    except (ValueError, TypeError) as exc:
+        print(f"error: {exc}")
+        return 1
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
