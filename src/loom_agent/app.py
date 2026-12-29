@@ -55,6 +55,7 @@ class PersonalApp:
         outputs: list[str] = []
         self.approvals.transition(approval_id, "executing")
         try:
+            self.budget.reserve(money=sum(step.cost for step in approval.plan.steps))
             for step in approval.plan.steps:
                 effect = Effect(step.effect)
                 if effect is Effect.propose:
@@ -67,7 +68,6 @@ class PersonalApp:
                     outputs.append(str(result))
                 else:
                     raise PermissionError("step has no registered executable payload")
-                self.budget.reserve(money=step.cost)
                 self.journal.append("plan_output", {"approval_id": approval_id,
                                                    "description": step.description,
                                                    "output": outputs[-1] if outputs else ""})
