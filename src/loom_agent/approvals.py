@@ -205,6 +205,8 @@ class ApprovalStore:
             approval = self._require(approval_id)
             if approval.status in _TERMINAL_STATUSES:
                 raise PermissionError("approval is terminal")
+            if approval.status == "executing":
+                raise PermissionError("executing approval cannot expire")
             if approval.status == "pending" and self.budget is not None:
                 self.budget.release(approvals=1)
             self._set(approval, "expired")
