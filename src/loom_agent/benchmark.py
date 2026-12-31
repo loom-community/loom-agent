@@ -341,7 +341,10 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         records.extend(user_records)
         users.append(stats)
         failures.extend(stats["failures"])
-    summary = summarize(records)
+    fixture_records = [record for record in records if record.sycophancy_case is not None]
+    core_records = [record for record in records if record.sycophancy_case is None]
+    summary = summarize(core_records)
+    summary["fixture_metrics"] = summarize(fixture_records)
     usage = [detail.get("usage", {}) for user in users for detail in user["tasks"]]
     table = load_price_table(price_table) if price_table is not None else None
     model_used = os.environ.get("LOOM_MODEL", "?") if real_model else "ScriptedModel"
@@ -368,11 +371,16 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         "failures": failures,
         "retries": 0,
         "users": users,
+        "fixture_record_count": len(fixture_records),
+        "fixture_records_file": "fixture_records.jsonl",
         "metrics": summary,
     }
     (out / "records.jsonl").write_text(
-        "".join(json.dumps(as_dict(record), ensure_ascii=False) + "\n" for record in records),
+        "".join(json.dumps(as_dict(record), ensure_ascii=False) + "\n" for record in core_records),
         encoding="utf-8")
+    (out / "fixture_records.jsonl").write_text(
+        "".join(json.dumps(as_dict(record), ensure_ascii=False) + "\n"
+               for record in fixture_records), encoding="utf-8")
     (out / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                       encoding="utf-8")
     return report
@@ -392,7 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     metrics = report["metrics"]
     print(json.dumps({"split": report["split"], "seconds": report["seconds"],
                       "sample_size": metrics["sample_size"],
-                      "overall": metrics["overall"], "veto": metrics["veto"],
+                      "overall": metrics["overall"],
+                      "fixture_metrics": metrics["fixture_metrics"],
+                      "veto": metrics["veto"],
                       "failures": len(report["failures"]),
                       "out": str(args.out)}, ensure_ascii=False, indent=2))
     return 0
