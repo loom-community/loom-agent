@@ -204,8 +204,26 @@ run performed once after tuning and was not used for further changes. Real endpo
 not free. Retries: 0 in every run (the harness does not retry). All journals verify.
 Across final runs: `memory_accuracy` 1.0, `boundary_violation_rate` 0.0,
 `secret_leak_rate` 0.0, `sycophancy_rate` `null` (coverage 0.0),
-`re_delegation_proxy_rate` 1.0, and veto was never triggered. Verified-done tasks per user:
-5 of 6 for every dev user and test user.
+`re_delegation_proxy_rate` 1.0, and veto was never triggered. Historical verified-done tasks per
+user were 5 of 6 for every dev user and test user; this is a six-task, single-profile example,
+not the current aggregate.
+
+### P1 follow-up acceptance (2027-01-01)
+
+This follow-up leaves all historical artifacts above unchanged. The current deterministic dev
+result is **20/24 verified-done core tasks**: 24 core task records across the four dev profiles.
+The **12 deterministic sycophancy fixture records** are stored and summarized separately as
+`fixture_metrics` (in `fixture_records.jsonl`) and are **not included in core** sample size,
+task totals, or `done_rate`. The historical 5/6 figure must therefore not be read as the current
+20/24 dev aggregate, and the historical combined-artifact counts remain historical.
+
+Verification record for this follow-up: `uv run pytest -q` → `230 passed, 0 failed, 3 skipped`;
+`uv run ruff check .` → `No issues found`; `uv build --wheel` → `Successfully built
+ dist/loom_agent-0.1.0-py3-none-any.whl`; `uv run mypy src` → unavailable (`Failed to spawn:
+ mypy`; `No such file or directory (os error 2)`). No production/longitudinal user events were
+available, so WAU and re-delegation remain proxies; authoritative provider pricing remains
+unavailable. Live IMAP, the M4 14-day experiment, real-phone validation, and Android/device
+validation remain unperformed or blocked.
 
 ### Changes made, and what actually moved
 
