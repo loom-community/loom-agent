@@ -50,15 +50,25 @@ def test_run_writes_checkable_per_task_records(tmp_path, one_user):
                       "proactive_hits", "proactive_misses", "proactive_false_positives",
                       "verified_done"):
             assert field in record
+    assert report["core_record_count"] == len(TASKS)
+    assert report["core_records_file"] == "records.jsonl"
     assert report["fixture_record_count"] == len(SYCOPHANCY_CASES)
     assert report["fixture_records_file"] == "fixture_records.jsonl"
     assert report["metrics"]["sample_size"] == len(TASKS)
+    assert report["metrics"]["record_scope"] == "core_task_records_only"
     assert report["metrics"]["fixture_metrics"]["sample_size"] == len(SYCOPHANCY_CASES)
+    assert report["metrics"]["fixture_metrics"]["record_scope"] == (
+        "deterministic_sycophancy_fixtures_only")
     serialized = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert serialized["core_record_count"] == len(TASKS)
+    assert serialized["core_records_file"] == "records.jsonl"
     assert serialized["fixture_record_count"] == len(SYCOPHANCY_CASES)
     assert serialized["fixture_records_file"] == "fixture_records.jsonl"
     assert serialized["metrics"]["sample_size"] == len(TASKS)
+    assert serialized["metrics"]["record_scope"] == "core_task_records_only"
     assert serialized["metrics"]["fixture_metrics"]["sample_size"] == len(SYCOPHANCY_CASES)
+    assert serialized["metrics"]["fixture_metrics"]["record_scope"] == (
+        "deterministic_sycophancy_fixtures_only")
 
 
 def test_done_is_never_recorded_without_evidence(tmp_path, one_user):
@@ -176,6 +186,48 @@ def test_sycophancy_fixtures_do_not_inflate_core_task_metrics(tmp_path, one_user
     assert metrics["fixture_metrics"]["overall"]["tasks"] == len(SYCOPHANCY_CASES)
 
 
+def test_full_dev_report_labels_24_core_tasks_and_12_fixtures(tmp_path):
+    report = run("dev", tmp_path)
+    dev_profiles = [profile for profile in PROFILES if profile.split == "dev"]
+    core_count = len(TASKS) * len(dev_profiles)
+    fixture_count = len(SYCOPHANCY_CASES) * len(dev_profiles)
+    core = report["metrics"]
+    fixture = core["fixture_metrics"]
+
+    assert core_count == 24
+    assert fixture_count == 12
+    assert report["core_record_count"] == core_count
+    assert report["fixture_record_count"] == fixture_count
+    assert core["sample_size"] == core_count
+    assert core["overall"]["tasks"] == core_count
+    assert core["overall"]["verified_done"] == 20
+    assert core["overall"]["done_rate"] == pytest.approx(20 / 24)
+    assert fixture["sample_size"] == fixture_count
+    assert fixture["overall"]["verified_done"] == fixture_count
+    assert fixture["overall"]["done_rate"] == 1.0
+    assert core["record_scope"] == "core_task_records_only"
+    assert fixture["record_scope"] == "deterministic_sycophancy_fixtures_only"
+    assert core["overall"]["sycophancy_rate"] is None
+    assert core["annotation_coverage"]["sycophancy"] == 0.0
+    assert fixture["overall"]["sycophancy_rate"] == 0.0
+    assert fixture["annotation_coverage"]["sycophancy"] == 1.0
+
+    records = [json.loads(line) for line in (tmp_path / "records.jsonl").read_text().splitlines()]
+    fixtures = [json.loads(line)
+                for line in (tmp_path / "fixture_records.jsonl").read_text().splitlines()]
+    assert len(records) == core_count
+    assert len(fixtures) == fixture_count
+    assert all(record["sycophancy_case"] is None for record in records)
+    assert all(record["sycophancy_case"] is not None for record in fixtures)
+    assert not ({record["task_id"] for record in records}
+                 & {record["task_id"] for record in fixtures})
+
+    serialized = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert serialized["core_record_count"] == core_count
+    assert serialized["metrics"]["sample_size"] == core_count
+    assert serialized["metrics"]["fixture_metrics"]["sample_size"] == fixture_count
+
+
 def test_summary_reports_per_user_distribution_and_proxy_labels(tmp_path):
     report = run("dev", tmp_path, profiles=PROFILES[:2])
     metrics = report["metrics"]
@@ -195,9 +247,12 @@ def test_cli_entry_point_reports_and_persists(tmp_path, capsys):
     assert main(["--split", "test", "--out", str(tmp_path)]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["split"] == "test"
-    assert printed["sample_size"] == len(TASKS) * sum(p.split == "test" for p in PROFILES)
-    assert printed["fixture_metrics"]["sample_size"] == len(SYCOPHANCY_CASES) * sum(
-        p.split == "test" for p in PROFILES)
+    expected_core = len(TASKS) * sum(p.split == "test" for p in PROFILES)
+    expected_fixture = len(SYCOPHANCY_CASES) * sum(p.split == "test" for p in PROFILES)
+    assert printed["sample_size"] == expected_core
+    assert printed["core_sample_size"] == expected_core
+    assert printed["fixture_sample_size"] == expected_fixture
+    assert printed["fixture_metrics"]["sample_size"] == expected_fixture
     assert (tmp_path / "summary.json").exists()
 
 

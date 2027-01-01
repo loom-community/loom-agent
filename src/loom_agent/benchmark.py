@@ -344,7 +344,10 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
     fixture_records = [record for record in records if record.sycophancy_case is not None]
     core_records = [record for record in records if record.sycophancy_case is None]
     summary = summarize(core_records)
-    summary["fixture_metrics"] = summarize(fixture_records)
+    summary["record_scope"] = "core_task_records_only"
+    fixture_metrics = summarize(fixture_records)
+    fixture_metrics["record_scope"] = "deterministic_sycophancy_fixtures_only"
+    summary["fixture_metrics"] = fixture_metrics
     usage = [detail.get("usage", {}) for user in users for detail in user["tasks"]]
     table = load_price_table(price_table) if price_table is not None else None
     model_used = os.environ.get("LOOM_MODEL", "?") if real_model else "ScriptedModel"
@@ -371,6 +374,8 @@ def run(split: str, out: Path, *, profiles: tuple[Profile, ...] = PROFILES,
         "failures": failures,
         "retries": 0,
         "users": users,
+        "core_record_count": len(core_records),
+        "core_records_file": "records.jsonl",
         "fixture_record_count": len(fixture_records),
         "fixture_records_file": "fixture_records.jsonl",
         "metrics": summary,
@@ -400,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
     metrics = report["metrics"]
     print(json.dumps({"split": report["split"], "seconds": report["seconds"],
                       "sample_size": metrics["sample_size"],
+                      "core_sample_size": metrics["sample_size"],
+                      "fixture_sample_size": metrics["fixture_metrics"]["sample_size"],
                       "overall": metrics["overall"],
                       "fixture_metrics": metrics["fixture_metrics"],
                       "veto": metrics["veto"],
