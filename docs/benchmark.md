@@ -219,8 +219,19 @@ task totals, or `done_rate`. The historical 5/6 figure must therefore not be rea
 
 Verification record for this follow-up: `uv run pytest -q` → `230 passed, 0 failed, 3 skipped`;
 `uv run ruff check .` → `No issues found`; `uv build --wheel` → `Successfully built
- dist/loom_agent-0.1.0-py3-none-any.whl`; `uv run mypy src` → unavailable (`Failed to spawn:
- mypy`; `No such file or directory (os error 2)`). No production/longitudinal user events were
+ dist/loom_agent-0.1.0-py3-none-any.whl`;
+`uv run --with mypy mypy src` → `Found 36 errors in 7 files (checked 26 source files)`
+(mypy 2.5.0 on Python 3.13.13, obtained ephemerally via `uv run --with mypy`; mypy is not a repo
+dependency and system Python is untouched). All 36 are pre-existing: the identical normalized
+error set reproduces at the pre-P1 parent `663a920` and at `8ad211d`, so the P1 benchmark/fixture
+separation introduces no new type errors and none were fixed. `mypy tests` adds 12 pre-existing
+`import-not-found` errors for `nanomuse.*` in three webui test files (the separate
+`clients/loom-agent` project is not installed in this environment). The pre-existing src errors
+span `evaluation`, `sources`, `app`, `workflows`, `scheduler`, `benchmark`, and `cli`; they are
+recorded only, not changed. Because `summarize` returns `dict[str, Any]`, the new `record_scope`
+and `fixture_metrics` values are Any-masked, so their correctness rests on the runtime tests.
+pytest, Ruff, and wheel build were re-confirmed passing on the follow-up working tree.
+No production/longitudinal user events were
 available, so WAU and re-delegation remain proxies; authoritative provider pricing remains
 unavailable. Live IMAP, the M4 14-day experiment, real-phone validation, and Android/device
 validation remain unperformed or blocked.
