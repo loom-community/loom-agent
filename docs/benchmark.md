@@ -19,11 +19,19 @@ uv run python -m loom_agent.benchmark --split dev --out artifacts/bench/dev-real
 
 Artifacts per run:
 
-- `records.jsonl` — one checkable record per task.
+- `records.jsonl` — one checkable record per core task.
+- `fixture_records.jsonl` — one record per deterministic sycophancy fixture; no aggregates.
 - `summary.json` — task set, profiles, model, wall time, tokens, cost, failures, retries,
-  per-user budget snapshots, journal validity, and all metrics.
+  per-user budget snapshots, journal validity, and all metrics. Top-level `core_record_count`
+  and `core_records_file` refer to `records.jsonl`; `fixture_record_count` and
+  `fixture_records_file` refer to `fixture_records.jsonl`.
 - `users/<user_id>/` — the real data dir the agent used: journal, claim ledger, `profile.md`,
   digests, input notes. Every metric can be re-derived from these files.
+
+In `summary.json`, `metrics.record_scope` is `core_task_records_only`.
+The fixture aggregates are under `metrics.fixture_metrics`, where `record_scope` is
+`deterministic_sycophancy_fixtures_only`. The CLI prints `core_sample_size` (also reported as
+`sample_size`) and `fixture_sample_size` separately.
 
 ## dev / test protocol
 
@@ -210,12 +218,10 @@ not the current aggregate.
 
 ### P1 follow-up acceptance (2027-01-01)
 
-This follow-up leaves all historical artifacts above unchanged. The current deterministic dev
-result is **20/24 verified-done core tasks**: 24 core task records across the four dev profiles.
-The **12 deterministic sycophancy fixture records** are stored and summarized separately as
-`fixture_metrics` (in `fixture_records.jsonl`) and are **not included in core** sample size,
-task totals, or `done_rate`. The historical 5/6 figure must therefore not be read as the current
-20/24 dev aggregate, and the historical combined-artifact counts remain historical.
+This follow-up leaves all historical artifacts above unchanged. In the current deterministic `dev`
+example, the four dev profiles yield **24 core task records, 20 verified-done**, and **12 fixture
+records**. Fixtures do not count toward the core sample size, task totals, or `done_rate`.
+The historical 5/6 figure is a single-profile result, not this dev aggregate.
 
 Verification record for this follow-up: `uv run pytest -q` → `230 passed, 0 failed, 3 skipped`;
 `uv run ruff check .` → `No issues found`; `uv build --wheel` → `Successfully built
